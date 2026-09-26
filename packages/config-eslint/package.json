@@ -1,0 +1,16 @@
+{
+  "name": "@something-app/config-eslint",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "UNLICENSED",
+  "main": "index.js",
+  "dependencies": {
+    "@eslint/js": "^9.15.0",
+    "eslint-config-turbo": "^2.3.0",
+    "typescript-eslint": "^8.15.0"
+  },
+  "peerDependencies": {
+    "eslint": "^9.0.0"
+  }
+}
