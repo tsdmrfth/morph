@@ -1,6 +1,6 @@
 import "react-native-url-polyfill/auto";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { createClient, processLock } from "@supabase/supabase-js";
+import { createClient } from "@supabase/supabase-js";
 
 // A dedicated mobile client. Never import the server/worker client into this bundle.
 export function createMobileAuthClient(url?: string, publicKey?: string) {
@@ -21,7 +21,6 @@ export function createMobileAuthClient(url?: string, publicKey?: string) {
       autoRefreshToken: true,
       persistSession: true,
       detectSessionInUrl: false,
-      lock: processLock,
     },
   });
 }
