@@ -1,0 +1,23 @@
+{
+  "name": "@morph/user-app",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/App.tsx",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint ."
+  },
+  "peerDependencies": {
+    "react": "19.3.0",
+    "react-native": "0.88.1"
+  },
+  "devDependencies": {
+    "@morph/config-typescript": "workspace:*",
+    "@morph/config-eslint": "workspace:*",
+    "@types/react": "~19.3.0",
+    "eslint": "^9.15.0",
+    "typescript": "~6.0.3",
+    "@types/node": "^24.0.0"
+  }
+}

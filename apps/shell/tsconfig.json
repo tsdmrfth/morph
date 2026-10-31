@@ -1,9 +1,18 @@
 {
-  "extends": "@something-app/config-typescript/base.json",
+  "extends": "@morph/config-typescript/base.json",
   "compilerOptions": {
-    "rootDir": "src",
-    "outDir": "dist",
-    "jsx": "react-jsx"
+    "jsx": "react-jsx",
+    "lib": [
+      "ES2022",
+      "DOM"
+    ],
+    "types": [
+      "react",
+      "node"
+    ]
   },
-  "include": ["src"]
+  "include": [
+    "src",
+    "app.config.ts"
+  ]
 }

@@ -1,6 +1,53 @@
-# Sprout — Expo Shell Handoff
+# Morph — Expo Shell Handoff
+
+## Morph v2 OTA — 1 Kasım 2026
+
+Kullanıcının küçük ekran değişikliği iOS için `production` channel/branch'ine,
+`morph-sdk58-v2` runtime'ına yayınlandı. Group:
+`096a7aee-47f2-4649-bfd9-30f6c25e5eda`; update:
+`01a193f9-c9ef-7f90-874b-b6362c4a9c09`. Kullanıcı güncellemenin uygulanıp düzgün
+çalıştığını doğruladı. Kaynak hash'leri ve yayın kaydı:
+[docs/ota-2026-11-01.json](docs/ota-2026-11-01.json).
+Morph v2 rollback ve native auth cold-restart/signout kabulü ayrıca bekliyor.
+
+## Supabase bağlantısı ve auth — 31 Ekim 2026
+
+Hosted proje `jvvejdvrgmtttfqwvulj` bağlandı; üç migration uygulandı, private
+`snapshot_blobs` bucket'ı ve explicit grants doğrulandı, gerçek DB tipleri
+üretildi. Mobil giriş/kalıcı session/refresh akışı eklendi; gerçek Auth/RLS/Storage
+smoke testindeki 20 kontrol ve altı shell testi geçti. Public env için
+`pnpm shell:env` kullanılır; server anahtarları mobil bundle'a dahil edilmez.
+AsyncStorage native modülü nedeniyle güncel runtime `morph-sdk58-v2`'dir;
+önceki v1/OTA kanıtları bu binary'nin kanıtı sayılmaz. Morph v2 release binary simülatöre kuruldu; CUA native pipe hatası nedeniyle
+gerçek UI login/cold-restart/logout testi bekliyor. Native auth test kaydı:
+[docs/SUPABASE-TEST.md](docs/SUPABASE-TEST.md). Worker/agent entegrasyonuna
+başlanmadı. Aşağıdaki bölümler önceki teslimlerin tarihsel kayıtlarıdır.
+
+## Morph yeniden adlandırması — 31 Ekim 2026
+
+Uygulama adı Morph, workspace kapsamı `@morph/*`, native kimlikler `com.morph.shell`, URL scheme `morph` ve runtime `morph-sdk58-v1` olarak güncellendi. Önceki OTA kanıtları yeniden adlandırma öncesine aittir; Morph için yeni native build ve OTA kabul testi gerekir. Yeni EAS projesi `@tsdmrfth/morph-shell` (`700796af-417d-4d13-8ee2-f34cfe4f825c`) oluşturuldu; update URL bu projeye bağlandı. `production` channel ve branch kullanılır. Eski proje ve yayın geçmişi korunur. Doğrulama: 24 lint/typecheck görevi, iki shell testi ve iOS/Android export başarılı. Aşağıdaki önceki çalışma kayıtları Morph build doğrulaması değildir.
 
 Tarih: 31 Ekim 2026
+
+## Yeniden adlandırma öncesi 31 Ekim çalışma sonucu
+
+Faz 2 shell kodu eklendi. `core/shell` korunan UI'ı, `core/user-app` S0 seed'ini,
+`apps/shell` Expo host/config'i içeriyor. Node 24 LTS, SDK 58 ve workspace EAS
+CLI 27.2.0 seçildi. S0 release binary iOS simülatöründe açıldı; gerçek OTA ekran
+değişikliği, render hatasında panel erişimi ve çalışan group'u republish ederek
+iki cold restart sonunda geri dönüş doğrulandı. Yeniden adlandırma öncesi EAS hedefi
+`@tsdmrfth/sprout-shell`, `production` → `production-mvp`.
+
+Komutlar: [SETUP.md](SETUP.md). Kanıt, kimlikler ve sınırlar:
+[docs/SHELL-TEST.md](docs/SHELL-TEST.md), [kaynak hash kayıtları](docs/ota-evidence.json).
+Repo S0 seed'inde, test cihazı/EAS doğrulanmış S1 republish'inde bırakıldı.
+Supabase config olmadığı için auth/session, migration ve Storage doğrulaması
+bekliyor. Yayınlar dirty working tree ile yapıldı; immutable shell commit'i ve
+kalıcı snapshot/build eşlemesi hâlâ bekliyor. Push/PR/merge yapılmadı.
+Worker/agent fazlarına başlanmadı.
+
+**Aşağıdaki bölümler çalışma başındaki devralma kaydıdır. Güncel doğrulama için
+üstteki test kaydını kullan.**
 
 ## Devralınan iş ve Git durumu
 
@@ -12,7 +59,7 @@ MVP kapsamı netleştirildi ve iki ana doküman uyumlu hâle getirildi. Sıradak
 - Henüz push, PR veya merge yapılmadı.
 - Bu handoff hazırlandığında Expo uygulama koduna başlanmadı.
 
-Önce [MVP mimarisini](something-app-snapshot-mimarisi.md), ardından [uygulama planının](something-app-uygulama-plani.md) Faz 2–3 bölümlerini oku. [SETUP.md](SETUP.md) hesap kurulum adımlarını içerir; oradaki araçların kurulu olduğu veya hesapların bağlı olduğu ifadelerini güncel doğrulama kabul etme.
+Önce [MVP mimarisini](morph-snapshot-mimarisi.md), ardından [uygulama planının](morph-uygulama-plani.md) Faz 2–3 bölümlerini oku. [SETUP.md](SETUP.md) hesap kurulum adımlarını içerir; oradaki araçların kurulu olduğu veya hesapların bağlı olduğu ifadelerini güncel doğrulama kabul etme.
 
 ## Repo şu anda ne içeriyor?
 

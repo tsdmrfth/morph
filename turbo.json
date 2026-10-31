@@ -6,15 +6,26 @@
     "SUPABASE_SERVICE_ROLE_KEY",
     "AGENT_AUTH_MODE",
     "ANTHROPIC_API_KEY",
-    "EXPO_TOKEN"
+    "EXPO_TOKEN",
+    "EXPO_PUBLIC_MORPH_TEST_CRASH",
+    "EXPO_PUBLIC_SUPABASE_URL",
+    "EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
+    "SUPABASE_PUBLISHABLE_KEY",
+    "SUPABASE_SECRET_KEY"
   ],
   "tasks": {
     "build": {
-      "dependsOn": ["^build"],
-      "outputs": ["dist/**"]
+      "dependsOn": [
+        "^build"
+      ],
+      "outputs": [
+        "dist/**"
+      ]
     },
     "typecheck": {
-      "dependsOn": ["^build"],
+      "dependsOn": [
+        "^build"
+      ],
       "outputs": []
     },
     "lint": {

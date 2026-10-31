@@ -1,5 +1,5 @@
 {
-  "name": "@something-app/shared-types",
+  "name": "@morph/shared-types",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -11,8 +11,8 @@
     "lint": "eslint ."
   },
   "devDependencies": {
-    "@something-app/config-typescript": "workspace:*",
-    "@something-app/config-eslint": "workspace:*",
+    "@morph/config-typescript": "workspace:*",
+    "@morph/config-eslint": "workspace:*",
     "eslint": "^9.15.0",
     "@types/node": "^20.17.0",
     "typescript": "^5.7.0"

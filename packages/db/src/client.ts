@@ -14,9 +14,9 @@ export function createSupabaseClient(
   });
 }
 
-function readEnvClientConfig(keyEnvVar: string): SupabaseClientConfig {
+function readEnvClientConfig(keyEnvVar: string, legacyKeyEnvVar?: string): SupabaseClientConfig {
   const url = process.env.SUPABASE_URL;
-  const key = process.env[keyEnvVar];
+  const key = process.env[keyEnvVar] || (legacyKeyEnvVar ? process.env[legacyKeyEnvVar] : undefined);
 
   if (!url || !key) {
     throw new Error(
@@ -29,10 +29,10 @@ function readEnvClientConfig(keyEnvVar: string): SupabaseClientConfig {
 
 /** Server/worker contexts — bypasses RLS, never expose to a client app. */
 export function createServiceRoleClient(): SupabaseClient<Database> {
-  return createSupabaseClient(readEnvClientConfig("SUPABASE_SERVICE_ROLE_KEY"));
+  return createSupabaseClient(readEnvClientConfig("SUPABASE_SECRET_KEY", "SUPABASE_SERVICE_ROLE_KEY"));
 }
 
 /** Client-facing contexts — subject to RLS. */
 export function createAnonClient(): SupabaseClient<Database> {
-  return createSupabaseClient(readEnvClientConfig("SUPABASE_ANON_KEY"));
+  return createSupabaseClient(readEnvClientConfig("SUPABASE_PUBLISHABLE_KEY", "SUPABASE_ANON_KEY"));
 }

@@ -1,15 +1,18 @@
 {
-  "name": "something-app",
+  "name": "morph",
   "private": true,
   "engines": {
-    "node": ">=20 <21"
+    "node": ">=24.3.0 <25"
   },
   "packageManager": "pnpm@11.6.0",
   "scripts": {
     "build": "turbo run build",
     "dev": "turbo run dev",
     "lint": "turbo run lint",
-    "typecheck": "turbo run typecheck"
+    "typecheck": "turbo run typecheck",
+    "shell:start": "pnpm --filter @morph/shell start",
+    "shell:export": "pnpm --filter @morph/shell export",
+    "shell:env": "node scripts/sync-shell-env.mjs"
   },
   "devDependencies": {
     "turbo": "^2.3.0",

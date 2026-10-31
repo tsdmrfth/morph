@@ -1,12 +1,12 @@
-# Sprout — Snapshot Tabanlı Kod Mimarisi (MVP)
+# Morph — Snapshot Tabanlı Kod Mimarisi (MVP)
 
 ## 1. Karar, Hedef ve Kapsam
 
-Sprout, kullanıcının doğal dil isteğiyle kendi mobil uygulamasını değiştirdiği bir sistemdir. Agent, kullanıcı uygulamasının React Native/TypeScript kaynaklarını değiştirir; ana ekran, navigasyon, bileşenler ve state bu alana dahildir. Kullanıcı uygulaması tam ve immutable kaynak snapshot'larıyla sürümlenir.
+Morph, kullanıcının doğal dil isteğiyle kendi mobil uygulamasını değiştirdiği bir sistemdir. Agent, kullanıcı uygulamasının React Native/TypeScript kaynaklarını değiştirir; ana ekran, navigasyon, bileşenler ve state bu alana dahildir. Kullanıcı uygulaması tam ve immutable kaynak snapshot'larıyla sürümlenir.
 
 **İlk MVP tek kullanıcı ve tek test cihazıyla çalışır.** OTA dağıtımı EAS Update'in tek `production` channel'ı ve ona bağlı branch üzerinden yapılır. Custom updates-server, kullanıcı başına OTA ve veritabanında aktif snapshot pointer'ı bu sürümün kapsamında değildir. Rollback, önceden yayınlanmış çalışan EAS update group'unu aynı channel'a yeniden yayınlamaktır; kaynaklar yeniden derlenmez.
 
-Bu doküman MVP'nin mimari sözleşmesini, [uygulama planı](something-app-uygulama-plani.md) ise teknoloji seçimlerini ve yapım sırasını tanımlar. İkisindeki kapsam aynıdır. Buradaki davranışlar hedef tasarımdır; mevcut kodun tamamlandığı anlamına gelmez.
+Bu doküman MVP'nin mimari sözleşmesini, [uygulama planı](morph-uygulama-plani.md) ise teknoloji seçimlerini ve yapım sırasını tanımlar. İkisindeki kapsam aynıdır. Buradaki davranışlar hedef tasarımdır; mevcut kodun tamamlandığı anlamına gelmez.
 
 | MVP kapsamı | MVP sonrası |
 |---|---|

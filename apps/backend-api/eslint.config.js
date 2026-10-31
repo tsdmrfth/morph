@@ -1,3 +1,3 @@
-import config from "@something-app/config-eslint";
+import config from "@morph/config-eslint";
 
 export default config;

@@ -1,6 +1,6 @@
-# Sprout — Uygulama Planı (MVP)
+# Morph — Uygulama Planı (MVP)
 
-Bu doküman, [snapshot mimarisindeki](something-app-snapshot-mimarisi.md) MVP sözleşmesinin yapım sırasıdır. İlk sürüm tek kullanıcı/test cihazı ve tek `production` EAS channel ile çalışır. Rollback, admin CLI'dan önceki çalışan update group'unu republish etmektir; custom OTA, aktif snapshot pointer'ı ve uygulama içi rollback ekranı MVP sonrası kapsamındadır.
+Bu doküman, [snapshot mimarisindeki](morph-snapshot-mimarisi.md) MVP sözleşmesinin yapım sırasıdır. İlk sürüm tek kullanıcı/test cihazı ve tek `production` EAS channel ile çalışır. Rollback, admin CLI'dan önceki çalışan update group'unu republish etmektir; custom OTA, aktif snapshot pointer'ı ve uygulama içi rollback ekranı MVP sonrası kapsamındadır.
 
 **Mevcut durum:** Monorepo iskeleti, ortak tipler, logger, Supabase client ve şema/RLS migration dosyaları var. DB tipleri placeholder; beş uygulama giriş noktası boş. Supabase/EAS hesap kurulumu ve migration'ların uygulanması ayrıca doğrulanmalıdır. Aşağıdaki fazlar tamamlanmış iş listesi değildir.
 
@@ -32,7 +32,7 @@ AGENT_AUTH_MODE=api_key        # deploy: ANTHROPIC_API_KEY ile Claude Platform �
 ## 3. Monorepo Yapısı
 
 ```
-something-app/
+morph/
 ├── apps/
 │   ├── shell/              # Expo/RN app-shell: auth, standart expo-updates istemcisi
 │   │                       #   (tek EAS channel'a bağlı), floating istek overlay'i,

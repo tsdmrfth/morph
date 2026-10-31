@@ -1,5 +1,5 @@
 {
-  "name": "@something-app/shell-api",
+  "name": "@morph/shell-api",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -11,8 +11,8 @@
     "lint": "eslint ."
   },
   "devDependencies": {
-    "@something-app/config-typescript": "workspace:*",
-    "@something-app/config-eslint": "workspace:*",
+    "@morph/config-typescript": "workspace:*",
+    "@morph/config-eslint": "workspace:*",
     "eslint": "^9.15.0",
     "typescript": "^5.7.0"
   }
