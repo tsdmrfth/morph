@@ -1,5 +1,17 @@
 # Morph — Supabase bağlantısı ve auth doğrulaması
 
+## 1 Kasım 2026 kabul güncellemesi
+
+Kullanıcı Morph v2'de giriş sonrası uygulamayı tamamen kapatıp açınca oturumun
+korunduğunu ve çıkış yaptıktan sonraki açılışta tekrar giriş istendiğini doğruladı.
+Native session restore/signout kabulü kullanıcı doğrulamasıyla kapatıldı; agent
+bu akışı yeniden çalıştırmadı. CUA erişimi bu oturumda çalıştı; simülatör panelinde
+v2 runtime ve doğrulanmış OTA update kimliği görüldü. Native render hatası ve
+republish/cold restart kabulü de açık kullanıcı onayı sonrası tamamlandı.
+Ayrıntılar: [Morph v2 kabul kaydı](MORPH-V2-ACCEPTANCE.md).
+
+Aşağıdaki 31 Ekim native bekleme kaydı tarihseldir.
+
 31 Ekim 2026. Hosted proje: `jvvejdvrgmtttfqwvulj`.
 
 ## Uygulanan değişiklikler

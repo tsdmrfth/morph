@@ -2,7 +2,7 @@
 
 Bu doküman, [snapshot mimarisindeki](morph-snapshot-mimarisi.md) MVP sözleşmesinin yapım sırasıdır. İlk sürüm tek kullanıcı/test cihazı ve tek `production` EAS channel ile çalışır. Rollback, admin CLI'dan önceki çalışan update group'unu republish etmektir; custom OTA, aktif snapshot pointer'ı ve uygulama içi rollback ekranı MVP sonrası kapsamındadır.
 
-**Mevcut durum:** Monorepo iskeleti, ortak tipler, logger, Supabase client ve şema/RLS migration dosyaları var. DB tipleri placeholder; beş uygulama giriş noktası boş. Supabase/EAS hesap kurulumu ve migration'ların uygulanması ayrıca doğrulanmalıdır. Aşağıdaki fazlar tamamlanmış iş listesi değildir.
+**Mevcut durum (1 Kasım 2026):** Faz 1 monorepo ve hosted Supabase şema/RLS/Storage kurulumu, gerçek DB tipleri ve Faz 2 shell/auth/OTA uygulaması var. Morph v2 OTA, native session restore ve signout kullanıcı tarafından cihazda doğrulandı. V2 render fallback/panel erişimi ve republish/cold restart kabulü de açık kullanıcı onayı sonrası simülatörde tamamlandı; geri dönüş ikinci cold launch’ta doğrulandı. [Güncel kabul kaydı](docs/MORPH-V2-ACCEPTANCE.md) esas alınır. `1110a4b` için yerel kaynak envanteri hazırlandı; kalıcı snapshot/build eşlemesi ve worker/agent uygulaması henüz yok.
 
 ## 1. Teknoloji Kararları
 
@@ -174,4 +174,4 @@ Bu geçişte snapshot kaynakları, sabit build girdileri ve lockfile yaklaşım�
 
 ## 7. Karar Durumu
 
-MVP kapsamı ve temel teknoloji kararları (pnpm+Turborepo, Supabase, Fly.io Docker worker'ları, MVP'de `eas update`/tek channel, Postgres-tabanlı job kuyruğu, Sonnet+Opus escalation, CLI-only admin) yukarıdaki fazlara işlendi. Sürüm seçimi, kesin CLI komutları, kuyruk orkestrasyonu ve hata uzlaştırması ilgili fazlarda uygulanıp doğrulanacaktır. Sıradaki iş, Faz 1 hesap/ortam eksiklerini doğrulayıp Faz 2'de çalışan Expo shell ve elle OTA/rollback kanıtını oluşturmaktır.
+MVP kapsamı ve temel teknoloji kararları (pnpm+Turborepo, Supabase, Fly.io Docker worker'ları, MVP'de `eas update`/tek channel, Postgres-tabanlı job kuyruğu, Sonnet+Opus escalation, CLI-only admin) yukarıdaki fazlara işlendi. Sürüm seçimi, kesin CLI komutları, kuyruk orkestrasyonu ve hata uzlaştırması ilgili fazlarda uygulanıp doğrulanacaktır. Faz 2 kabulü tamamlandı. Sıradaki iş Faz 3’te sabit commit ve kaynak envanterinden kalıcı S0 snapshot/build eşlemesini ve build worker’ı uygulamaktır.

@@ -12,7 +12,8 @@
     "typecheck": "turbo run typecheck",
     "shell:start": "pnpm --filter @morph/shell start",
     "shell:export": "pnpm --filter @morph/shell export",
-    "shell:env": "node scripts/sync-shell-env.mjs"
+    "shell:env": "node scripts/sync-shell-env.mjs",
+    "snapshot:s0": "node scripts/prepare-s0.mjs"
   },
   "devDependencies": {
     "turbo": "^2.3.0",

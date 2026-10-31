@@ -1,5 +1,31 @@
 # Morph — Expo Shell Handoff
 
+## Güncel devralma — 1 Kasım 2026
+
+Başlangıç commit'i `1110a4b`; çalışma ağacı temiz olarak doğrulandı.
+Kullanıcı Morph v2'de native session restore ve signout davranışlarını da
+cihazda doğruladı. Bu oturumda simülatörde S0 ve panelde `production`,
+`morph-sdk58-v2`, `01a193f9-c9ef-7f90-874b-b6362c4a9c09` görüldü.
+
+**Faz 2 kabulü tamamlandı.** Kullanıcının açık onayı sonrası kontrollü render
+hatası yayınlandı; native fallback ve panel erişimi doğrulandı. Çalışan group
+republish edildi; iki cihaz yeniden başlatması/cold launch sonunda S0 ve yeni
+update kimliği panelde doğrulandı. Son group:
+`a7c9e227-c1d9-4fc5-b5fd-45f4d9a46407`; çalışan iOS update:
+`01a19426-aebc-7008-a58a-e1498bc8ce05` (production, v2, embedded/emergency=false).
+İlk otomatik onay reddi kullanıcı onayıyla çözüldü; bekleyen onay yok.
+Komutlar ve gözlemler: [docs/MORPH-V2-ACCEPTANCE.md](docs/MORPH-V2-ACCEPTANCE.md).
+Kanıt: [docs/morph-v2-rollback-evidence.json](docs/morph-v2-rollback-evidence.json).
+
+Sıradaki hazırlık tamamlandı: `pnpm snapshot:s0 <shell-commit>` yalnızca Git'te
+sabitlenen kaynaklardan dosya/SHA-256 envanteri üretir. `1110a4b` kaydı
+[docs/s0-source-1110a4b.json](docs/s0-source-1110a4b.json) içindedir.
+Bu kayıt Storage snapshot veya DB build eşlemesi değildir; önceki dirty OTA'ya
+sonradan kaynak eşlemesi sağlamaz. Sıradaki iş Faz 3 kalıcı S0 snapshot/build eşlemesi ve build worker’dır.
+Worker/agent entegrasyonu başlatılmadı.
+
+Aşağıdaki kayıtlar tarihseldir; bekleyen işler için bu bölüm esas alınır.
+
 ## Morph v2 OTA — 1 Kasım 2026
 
 Kullanıcının küçük ekran değişikliği iOS için `production` channel/branch'ine,
@@ -8,7 +34,7 @@ Kullanıcının küçük ekran değişikliği iOS için `production` channel/bra
 `01a193f9-c9ef-7f90-874b-b6362c4a9c09`. Kullanıcı güncellemenin uygulanıp düzgün
 çalıştığını doğruladı. Kaynak hash'leri ve yayın kaydı:
 [docs/ota-2026-11-01.json](docs/ota-2026-11-01.json).
-Morph v2 rollback ve native auth cold-restart/signout kabulü ayrıca bekliyor.
+Morph v2 rollback ve native auth kabulü üstteki güncel kayıtta kapatıldı.
 
 ## Supabase bağlantısı ve auth — 31 Ekim 2026
 

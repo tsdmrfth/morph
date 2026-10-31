@@ -171,3 +171,23 @@ Yerel Supabase isteğe bağlıdır ve Docker gerektirir; hosted proje için gere
 Kanıt ve sınırlar: [docs/SUPABASE-TEST.md](docs/SUPABASE-TEST.md).
 Referans: [resmî React Native auth kurulumu](https://supabase.com/docs/guides/auth/quickstarts/react-native),
 [private bucket modeli](https://supabase.com/docs/guides/storage/buckets/fundamentals).
+
+## S0 kaynak girdilerini sabitleme
+
+```bash
+pnpm snapshot:s0 1110a4b
+# JSON çıktısını kaydetmek için doğrudan script kullanılabilir:
+node scripts/prepare-s0.mjs 1110a4b > /tmp/morph-s0.json
+```
+
+Script shell commit'ini tam hash'e çözer, `core/user-app` kaynak manifestini,
+shell/host/config dosyalarının hash'lerini, runtime ve kök lockfile SHA-256 değerini
+Git blob'larından okur. Yerel `.env`, native build ürünleri ve commit edilmemiş
+kaynaklar girdilere girmez. Symlink/submodule kaynak girdileri reddedilir.
+`sourceManifestHash`, yol sıralı `{path, sha256}` dizisinin boşluksuz ve son
+satır sonu olmayan UTF-8 JSON gösteriminin SHA-256 değeridir.
+Bu geliştirme seed'inin yerel kaynak envanteridir; bağımsız agent workspace
+formatı, Storage kaydı, dependency doğrulaması veya yayın kanıtı sayılmaz.
+Runtime için commit'teki config içinde literal string gerekir; dinamik config
+kullanılırsa script açık hata verir. [İlk envanter](docs/s0-source-1110a4b.json)
+eski dirty OTA yayınının kaynağı olarak kullanılamaz.
