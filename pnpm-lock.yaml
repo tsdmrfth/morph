@@ -52,6 +52,13 @@ importers:
         version: 5.9.3
 
   apps/build-worker:
+    dependencies:
+      '@morph/db':
+        specifier: workspace:*
+        version: link:../../packages/db
+      '@supabase/supabase-js':
+        specifier: ^2.46.0
+        version: 2.116.0
     devDependencies:
       '@morph/config-eslint':
         specifier: workspace:*

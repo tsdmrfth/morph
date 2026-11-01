@@ -2,7 +2,7 @@
 
 Bu doküman, [snapshot mimarisindeki](morph-snapshot-mimarisi.md) MVP sözleşmesinin yapım sırasıdır. İlk sürüm tek kullanıcı/test cihazı ve tek `production` EAS channel ile çalışır. Rollback, admin CLI'dan önceki çalışan update group'unu republish etmektir; custom OTA, aktif snapshot pointer'ı ve uygulama içi rollback ekranı MVP sonrası kapsamındadır.
 
-**Mevcut durum (1 Kasım 2026):** Faz 1 monorepo ve hosted Supabase şema/RLS/Storage kurulumu, gerçek DB tipleri ve Faz 2 shell/auth/OTA uygulaması var. Morph v2 OTA, native session restore ve signout kullanıcı tarafından cihazda doğrulandı. V2 render fallback/panel erişimi ve republish/cold restart kabulü de açık kullanıcı onayı sonrası simülatörde tamamlandı; geri dönüş ikinci cold launch’ta doğrulandı. [Güncel kabul kaydı](docs/MORPH-V2-ACCEPTANCE.md) esas alınır. `1110a4b` için yerel kaynak envanteri hazırlandı; kalıcı snapshot/build eşlemesi ve worker/agent uygulaması henüz yok.
+**Mevcut durum (1 Kasım 2026):** Faz 1, [Faz 2 native kabulü](docs/MORPH-V2-ACCEPTANCE.md) ve [Faz 3 yerel worker kabulü](docs/MORPH-V2-WORKER-ACCEPTANCE.md) tamamlandı. Kalıcı S0, hosted kuyruk, worker yayın/hata/republish ve EAS/DB uzlaştırması doğrulandı. Kullanıcı ikinci cold restart sonrasında S0, yeni republish update kimliği ve embedded/emergency=false değerlerini doğruladı. Eski dirty OTA S0 envanterine bağlanmadı. [Worker kaydı](docs/BUILD-WORKER.md) günceldir; agent entegrasyonu ve Fly.io deployment yok.
 
 ## 1. Teknoloji Kararları
 
@@ -140,6 +140,7 @@ Snapshot blob'ları Supabase Storage'da: `snapshots/{userId}/{snapshotId}/{path}
 
 ### Faz 3 — Build worker
 
+- Yerel uygulama ve cihaz kabulü tamamlandı: kalıcı S0, hosted kuyruk/Storage, Docker image/export, worker S0/hata/republish, EAS/DB uzlaştırması ve ikinci cold restart ile geri dönüş doğrulandı. [Kabul kaydı](docs/MORPH-V2-WORKER-ACCEPTANCE.md) esas alınır; Fly.io deploy yapılmadı.
 - `apps/build-worker`: Docker image, `core/` git checkout, snapshot materialize, kilitli dependency install, native tespiti (autolinking), Metro/Expo export, channel'ın bağlı olduğu branch'e EAS Update ile non-interactive publish (kesin komut/environment seçilen SDK ve CLI sürümünde sabitlenir), dönen update group id'sini `builds.easUpdateGroupId`'ye yaz
 - Postgres-tabanlı `jobs` kuyruğunun worker tarafı (`FOR UPDATE SKIP LOCKED` polling)
 - Bu fazın kabul kriteri: update destekli binary kullanan gerçek bir cihaz/simülatörün publish edilen bundle'ı aldığını doğrulamak; ardından kasıtlı bozuk bir bundle publish edip `eas update:republish` ile önceki update group'a dönüldüğünde cihazın cold restart'ta düzgün bundle'a döndüğünü doğrulamak — Faz 2'de elle görülen kaçış yolu burada worker'ın yayınlarıyla tekrar kanıtlanır. Agent entegrasyonuna bu kabul kriteri geçilmeden başlanmaz.
@@ -174,4 +175,4 @@ Bu geçişte snapshot kaynakları, sabit build girdileri ve lockfile yaklaşım�
 
 ## 7. Karar Durumu
 
-MVP kapsamı ve temel teknoloji kararları (pnpm+Turborepo, Supabase, Fly.io Docker worker'ları, MVP'de `eas update`/tek channel, Postgres-tabanlı job kuyruğu, Sonnet+Opus escalation, CLI-only admin) yukarıdaki fazlara işlendi. Sürüm seçimi, kesin CLI komutları, kuyruk orkestrasyonu ve hata uzlaştırması ilgili fazlarda uygulanıp doğrulanacaktır. Faz 2 kabulü tamamlandı. Sıradaki iş Faz 3’te sabit commit ve kaynak envanterinden kalıcı S0 snapshot/build eşlemesini ve build worker’ı uygulamaktır.
+MVP kapsamı ve temel teknoloji kararları (pnpm+Turborepo, Supabase, Fly.io Docker worker'ları, MVP'de `eas update`/tek channel, Postgres-tabanlı job kuyruğu, Sonnet+Opus escalation, CLI-only admin) yukarıdaki fazlara işlendi. Faz 2 ve Faz 3 yerel worker kabulü tamamlandı. Sonraki kapsam Faz 4 hazırlığıdır; güvenilmeyen agent kaynakları çalıştırılmadan önce runner credential/filesystem izolasyonu ele alınacaktır. Agent entegrasyonu başlatılmadı.

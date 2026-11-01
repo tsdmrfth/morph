@@ -1,5 +1,8 @@
 # Morph geliştirme ortamı
 
+Faz 3 kalıcı snapshot/build, queue, worker ve bekleyen production kabulü:
+[Build worker kurulumu ve komutları](docs/BUILD-WORKER.md).
+
 ## Node ve kurulum
 
 ```bash

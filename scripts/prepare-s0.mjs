@@ -8,7 +8,7 @@ const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 // Read committed blobs, never local env files or generated native projects.
 // This is a source inventory, not a stored snapshot or a build/publish record.
 export function prepareS0(ref, cwd = root) {
-  const git = (...args) => execFileSync("git", args, { cwd, maxBuffer: 16 * 1024 * 1024 });
+  const git = (...args) => execFileSync("git", ["-c", `safe.directory=${cwd}`, ...args], { cwd, maxBuffer: 16 * 1024 * 1024 });
   const shellCommit = git("rev-parse", "--verify", "--end-of-options", `${ref}^{commit}`).toString().trim();
   const blob = (path) => git("show", `${shellCommit}:${path}`);
   const entries = git("ls-tree", "-rz", shellCommit, "--", "core/user-app", "core/shell", "apps/shell")
@@ -53,5 +53,5 @@ export function prepareS0(ref, cwd = root) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   if (process.argv.length !== 3) throw new Error("Usage: node scripts/prepare-s0.mjs <shell-commit>");
-  console.log(JSON.stringify(prepareS0(process.argv[2]), null, 2));
+  console.log(JSON.stringify(prepareS0(process.argv[2], process.env.MORPH_REPO || root), null, 2));
 }

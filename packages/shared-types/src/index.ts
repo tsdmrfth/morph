@@ -1,6 +1,16 @@
 export type SnapshotStatus = "valid" | "invalid";
 
 export type BuildStatus = "queued" | "running" | "succeeded" | "failed";
+export type PublicationState = "none" | "publishing" | "published" | "reconcile_required";
+
+export interface PublishedUpdate {
+  id: string;
+  group: string;
+  branch: string;
+  message: string;
+  runtimeVersion: string;
+  platform: "ios" | "android";
+}
 
 export type JobType = "agent" | "build";
 
@@ -33,9 +43,21 @@ export interface Build {
   runtimeVersion: string;
   dependencyLockHash: string;
   status: BuildStatus;
+  operation: "publish" | "republish";
+  sourceBuildId: string | null;
+  channel: "production";
+  platform: "ios" | "android";
+  expectedGroupId: string | null;
+  testRenderFailure: boolean;
+  publicEnv: Record<string, string>;
+  publicationState: PublicationState;
+  publicationPlan: Record<string, unknown> | null;
+  publicationResult: (PublishedUpdate & Record<string, unknown>) | null;
+  errorCode: string | null;
   easUpdateGroupId: string | null;
   logsUrl: string | null;
   createdAt: string;
+  updatedAt: string;
 }
 
 export interface Job<Payload = unknown> {

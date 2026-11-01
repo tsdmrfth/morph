@@ -1,5 +1,89 @@
 # Morph — Expo Shell Handoff
 
+## Faz 3 yerel kabulü tamamlandı — 1 Kasım 2026
+
+Kullanıcı testleri birlikte, adım adım yapmamızı istedi. İlk çalışan S0 worker
+yayını tamamlandı; kullanıcı indirip “Yeniden başlat ve uygula” sonrasında S0 ve
+beklenen update kimliğini doğruladı. Kontrollü hata build’i
+`4355f9c5-966f-4c5f-bb88-f21385bdce31` production’a yayınlandı; kullanıcının
+ekran görüntüsünde fallback ve Morph düğmesi görüldü, kullanıcı panel erişimini
+ve hatalı update kimliğini doğruladı. Geri dönüş için republish build’i
+`23ac25e1-9c4c-4d96-9d0a-39775f437f21` tamamlandı. Kullanıcı ikinci cold restart
+sonrasında S0 ve yeni republish update kimliğini, Embedded=false ve Acil
+başlangıç=false değerlerini doğruladı. **Worker OTA/hata/rollback kabulü geçti.**
+Agent entegrasyonu yok; Fly.io deploy yapılmadı.
+
+- Snapshot: `16c06b91-b746-42b2-9643-860699429b83` (shell `1110a4b`, v2).
+- Başarılı build: `2f992980-a587-483e-8f0a-81b335a11718`.
+- Cihazda doğrulanmış çalışan/rollback group’u: `144c6d60-ca7b-4ee1-a6f5-da71e3ae4e7e`.
+- Kullanıcının doğruladığı çalışan iOS update: `01a19450-4294-7582-a1cf-b596b21c05e5`.
+- Kontrollü hata group’u: `583379f5-0693-46da-9857-f0e6fd364b83`.
+- Kullanıcının cihazda doğruladığı hatalı iOS update: `01a19457-29c3-7570-96db-a7ba3273686b`.
+- Şu an sunulan çalışan republish group’u: `d17fa62c-aaa6-4b71-ad7c-05286052fd95`.
+- İki cold restart sonrası cihazda doğrulanan update: `01a19459-f9dd-76e2-bfb0-19de2e0e1dfc`.
+
+İlk build `d5199129-01aa-4367-a8c8-e52fcac2dc52`, yayın başlamadan EAS’in
+Git root uyarısının JSON çıktısına karışması nedeniyle failed/none oldu.
+`EAS_PROJECT_ROOT` geçici monorepo köküne sabitlendi; gerçek izole workspace
+preflight ve yedi worker testi geçti. İlk başarısız deneme geçmişte korundu;
+yeni build başarıyla yayınlandı ve DB’ye eşlendi. Eski dirty OTA eşlenmedi.
+Önceki otomatik onay engeli bu ilk yayın için çözüldü; yeniden onay istenmez.
+
+Republish EAS’te başarılı oldu, ancak 27.2.0 komutu nested branch/runtime içeren
+ham GraphQL kaydı döndürdüğü için ilk parser sonucu reddetti. Fail-closed akış
+build’i `reconcile_required` yaptı. Çalışan kaynak HBC SHA-256 değeri yeni EAS
+manifestiyle birebir doğrulandı; mevcut group `reconcile` ile aynı build’e bağlandı,
+ikinci bir republish yapılmadı. Parser iki resmi çıktı biçimini de kimlik/runtime/
+branch denetimlerini koruyarak destekliyor; typecheck/lint ve 8 worker testi geçti.
+Güncel Docker image build’i ve ağ kapalı Linux container’da 8 worker testi geçti
+(image `5d425fe7b89d`).
+
+İlk tam yeniden başlatmada hata ekranı kaldı; uygulamayı açık bırakıp ikinci
+restart sonrasında S0’a dönüldü. Talimatlar panelden check/fetch/reload yerine
+tam cihaz yeniden başlatmasıyla verildi; cihaz sonuçları kullanıcı tarafından
+doğrulandı. Son EAS/DB/Storage denetiminde bir snapshot, dört build/job geçmiş
+kaydı, sıfır bekleyen/çalışan build job ve sıfır eksik yayın eşlemesi var.
+Son 24 lint/typecheck görevi geçti; 6 shell, 8 worker ve Docker’da 8 worker testi,
+hosted Storage/DB testinde 17 kontrol geçti. Branch `feat/expo-shell`, Faz 3
+başlangıç commit’i `9e99d0e`. Bu devir notu, worker kodu, migration’lar ve kabul
+kanıtlarıyla birlikte sürümlenir. Push/PR yapılmadı.
+
+Faz 3’ün cihaz kabul kapısı kapandı. Sonraki kapsam Faz 4 hazırlığıdır;
+güvenilmeyen agent kaynaklarından önce runner credential/filesystem izolasyonu
+ele alınmalıdır. Bu oturumda agent entegrasyonuna başlanmadı.
+Kabul: [docs/MORPH-V2-WORKER-ACCEPTANCE.md](docs/MORPH-V2-WORKER-ACCEPTANCE.md).
+Detaylar: [docs/BUILD-WORKER.md](docs/BUILD-WORKER.md),
+[kanıt JSON’u](docs/build-worker-evidence.json). Aşağıdaki kayıt yayın öncesidir.
+
+## Faz 3 yayın öncesi devralma (tarihsel) — 1 Kasım 2026
+
+Başlangıç `9e99d0e`, branch `feat/expo-shell`; çalışma ağacı başlangıçta temizdi.
+Node `24.22.2` kullanıldı. Kalıcı S0 snapshot:
+`16c06b91-b746-42b2-9643-860699429b83` (shell `1110a4b`, private Storage’da altı
+nesne + DB satırı). İlk build/job oluşturuldu; build
+`d5199129-01aa-4367-a8c8-e52fcac2dc52` hâlâ `queued`, EAS group alanı null.
+Eski dirty OTA bu snapshot’a bağlanmadı.
+
+Build worker, iki hosted migration, gerçek DB tipleri, transactional queue,
+immutable yayın planı, autolinking/typecheck/export, EAS publish/republish ve
+kesintide fail-closed uzlaştırma eklendi. 24 lint/typecheck, 6 shell ve 6 worker
+testi, hosted testte 17 kontrol ve gerçek S0 iOS export’u geçti. Docker image build
+ve ağ erişimi kapalı Linux container’da altı worker testi de geçti. Aynı kalıcı
+snapshot’ın Linux container’da gerçek install/autolinking/typecheck/iOS export
+zinciri ayrıca geçti (2 dosya, 2.332.693 byte; yayın yapılmadı).
+
+**Production yayını otomatik onay incelemesince reddedildi; worker yayını
+başlamadı.** S0 → kontrollü hata → çalışan worker group’una republish ve cihaz
+cold restart kabulü için açık kullanıcı onayı gerekiyor. Son çalışan group hâlâ
+`a7c9e227-c1d9-4fc5-b5fd-45f4d9a46407`; simülatör panelinde update
+`01a19426-aebc-7008-a58a-e1498bc8ce05` tekrar görüldü. Agent entegrasyonu yok;
+Faz 3 kabulü geçilmeden başlanmayacak. Commit/push/PR yapılmadı.
+
+Kesin komutlar, sınırlar ve sonraki adımlar:
+[docs/BUILD-WORKER.md](docs/BUILD-WORKER.md).
+Kanıt: [docs/build-worker-evidence.json](docs/build-worker-evidence.json).
+Aşağıdaki devralma bölümü Faz 3 öncesinin tarihsel durumudur.
+
 ## Güncel devralma — 1 Kasım 2026
 
 Başlangıç commit'i `1110a4b`; çalışma ağacı temiz olarak doğrulandı.

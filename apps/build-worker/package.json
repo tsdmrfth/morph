@@ -5,8 +5,15 @@
   "type": "module",
   "license": "UNLICENSED",
   "scripts": {
+    "start": "node src/index.ts poll",
+    "worker": "node src/index.ts",
+    "test": "node --test test/*.test.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint ."
+  },
+  "dependencies": {
+    "@morph/db": "workspace:*",
+    "@supabase/supabase-js": "^2.46.0"
   },
   "devDependencies": {
     "@morph/config-typescript": "workspace:*",

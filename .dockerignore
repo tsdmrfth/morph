@@ -1,0 +1,14 @@
+.git
+**/node_modules
+**/.env
+**/.env.*
+**/.expo
+**/.turbo
+**/dist
+**/coverage
+apps/shell/ios
+apps/shell/android
+.pnpm-store
+supabase/.temp
+supabase/.branches
+*.log
