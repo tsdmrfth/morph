@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useEffect, useState } from "react";
+import { BackHandler, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { panelStyles } from "./panelStyles";
 import { AuthPanel } from "./AuthPanel";
@@ -9,16 +9,30 @@ import { UpdatePanel } from "./UpdatePanel";
 
 export function RequestOverlay() {
   const [open, setOpen] = useState(false);
+  const [hasOpened, setHasOpened] = useState(false);
   const insets = useSafeAreaInsets();
   const auth = useAuth();
+  useEffect(() => {
+    if (!open) return;
+    const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+      setOpen(false);
+      return true;
+    });
+    return () => subscription.remove();
+  }, [open]);
   return (
     <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
+      {!open ? (
       <Pressable testID="morph-overlay" accessibilityRole="button" accessibilityLabel="Morph panelini aç"
         style={[styles.floating, { bottom: Math.max(insets.bottom, 16) + 12 }]}
-        onPress={() => setOpen(true)}>
+        onPress={() => { setHasOpened(true); setOpen(true); }}>
         <Text style={styles.floatingText}>✦ Morph</Text>
       </Pressable>
-      <Modal visible={open} animationType="slide" onRequestClose={() => setOpen(false)}>
+      ) : null}
+      {/* Keep panel controls in the application's responder root on iOS. */}
+      {hasOpened ? <View testID="morph-panel" accessibilityViewIsModal={open}
+        importantForAccessibility={open ? "yes" : "no-hide-descendants"}
+        style={[StyleSheet.absoluteFill, !open && styles.hidden]}>
         <KeyboardAvoidingView style={[styles.modal, { paddingTop: insets.top, paddingBottom: insets.bottom }]}
           behavior={Platform.OS === "ios" ? "padding" : "height"}>
           <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
@@ -35,11 +49,12 @@ export function RequestOverlay() {
             <UpdatePanel />
           </ScrollView>
         </KeyboardAvoidingView>
-      </Modal>
+      </View> : null}
     </View>
   );
 }
 const styles = StyleSheet.create({
+  hidden: { display: "none" },
   floating: { position: "absolute", right: 20, paddingHorizontal: 24, paddingVertical: 17, backgroundColor: "#203d2c", borderRadius: 30, elevation: 8 },
   floatingText: { color: "white", fontSize: 16, fontWeight: "700" },
   modal: { flex: 1, backgroundColor: "#fafbf5" },

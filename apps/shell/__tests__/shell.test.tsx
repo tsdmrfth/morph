@@ -46,6 +46,24 @@ test('a UserApp render failure leaves fallback and shell overlay usable', async 
   await act(async () => tree.unmount());
 });
 
+test('closing and reopening the panel preserves the draft and leaves UserApp mounted', async () => {
+  const unmounted = jest.fn();
+  function App() {
+    React.useEffect(() => unmounted, []);
+    return <Text>interactive fixture</Text>;
+  }
+  let tree;
+  await act(async () => { tree = create(<Shell UserApp={App} />); });
+  await act(async () => tree.root.findByProps({ testID: 'morph-overlay' }).props.onPress());
+  await act(async () => tree.root.findByProps({ accessibilityLabel: 'Uygulama değişiklik isteği' }).props.onChangeText('Merhaba Fatih'));
+  await act(async () => tree.root.findByProps({ accessibilityLabel: 'Morph panelini kapat' }).props.onPress());
+  expect(tree.root.findByProps({ testID: 'morph-overlay' })).toBeTruthy();
+  await act(async () => tree.root.findByProps({ testID: 'morph-overlay' }).props.onPress());
+  expect(tree.root.findByProps({ accessibilityLabel: 'Uygulama değişiklik isteği' }).props.value).toBe('Merhaba Fatih');
+  expect(unmounted).not.toHaveBeenCalled();
+  await act(async () => tree.unmount());
+});
+
 function fakeAuthClient(initialSession = null, verified = true) {
   let session = initialSession;
   let listener = () => {};
