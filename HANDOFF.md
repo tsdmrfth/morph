@@ -1,5 +1,85 @@
 # Morph — Expo Shell Handoff
 
+## Mobil canlı log ve EAS uçtan uca kabulü — 2 Kasım 2026
+
+Kullanıcı EAS yayınını, istek sonrası canlı agent loglarını ve değişikliklerin
+commitlenmesini açıkça istedi. Kaynak commit'i `278e5117811c6b8b78e356f4f94aaf4f5f2a8ef7`
+(`278e511`), branch `feat/expo-shell`. Node `24.22.2`, pnpm `11.6.0`.
+Önceki hosted backend/immutable snapshot değişiklikleri de bu commit'e dahildir.
+Bu bölümün bulunduğu son kabul commit'i kanıtları/devir notlarını sürümler.
+Push/PR/merge ve Fly.io deployment yapılmadı.
+
+**Gerçek kabul geçti:** Yeni committed mobil shell seed'i EAS'e yayınlandı.
+Ardından gerçek HTTPS authenticated `POST /requests` isteği, cihazın update ID'si
+ile EAS/DB eşlemesinden sabitlendi. Yerel Claude Pro/SDK Sonnet sayaç isteğini
+üretti; tool/model/validation olayları işlem sürerken HTTPS event endpoint'inden
+alındı. İzole validation/export → kalıcı child → atomik build handoff → izole
+build/export → temiz publisher → production iOS EAS Update zinciri tamamlandı.
+Request ve hem agent hem build job `succeeded`. Yayın belirsizliğinde request
+`reconcile_required` olarak kilidi tutar; publish/reconcile bitmeden sonraki
+istek/rollback enqueue edilemez. Validation-only mod korunur.
+
+- Bootstrap seed: `26dd02de-dfcd-41c2-8ad1-52636c61e8f2`; build `ab3c0b7e-8494-4a61-8e23-e6d7a3388dea`.
+- Bootstrap group: `dcadeb15-ce79-4556-b203-1683cf668204`.
+- Request: `bd63804d-32f7-497e-9f63-765ca13947cb`; agent job `91c12d70-0a04-46a8-869f-38fa81bd1c11`.
+- Son kalıcı child: `953c37b9-b4e6-4197-89c5-3481ec90d553`; parent `26dd02de-dfcd-41c2-8ad1-52636c61e8f2`.
+- Son build: `51fc41d8-6951-4497-ac00-7565a821ea98`.
+- Sunulan EAS group: `225689ac-03b5-4b15-8c57-44eb0dc7713a`.
+- Sunulan iOS update: `01a1991c-8c37-7500-87e5-61983f8432e4`.
+- Runtime: `morph-sdk58-v2`; branch/channel `production`.
+- Yeni shell lock SHA-256: `f7ce5b4d64e180983436bcab3556f2fd7aaca71ee9e0407ab3b0b42a204f5223`.
+- Hosted manifest SHA-256: `50a6c4d31bc95299244907e3df27c39918256f4d542d7e01cec4b278923206f7`.
+- Yerel readSnapshot manifest SHA-256: `ad2a6fedefe8da8d05a088e43d155ab2dd9c9b6e3b0142bba69ed9797850676a`.
+
+Eski S0 `16c06b91-b746-42b2-9643-860699429b83`, shell `1110a4b` ve eski
+`328bb540…76e50c` lock girdileri değiştirilmedi. Yeni shell snapshot'ı ayrı
+committed girdilerdir. Native manifest hash'i eski v2 binary ile aynı kaldı;
+worker eşleşme olmadan publish başlatmaz. Adapter uygulaması yoktur; feature
+React local state kullanır. `.d.ts` runtime yeteneği sağlamaz.
+
+Yeni migration `20261102010000_request_publish_events.sql` hosted projeye
+uygulandı; gerçek DB tipleri yeniden üretildi. `request_events` owner-read ve
+service-only append kullanır. Loglar sabit model/tool/aşama kodlarıdır; prompt,
+kaynak byte'ı, provider metni, credential ve gizli düşünce loglanmaz. Panel 1 sn
+cursor polling yapar, sınırlı log penceresi otomatik aşağı kayar. Son request ve
+HTTPS adresi owner başına saklanır. Çıkış/owner değişiminde loglar temizlenir.
+Server publish opt-in: `MORPH_ALLOW_PUBLISH=1`; request ayrıca `publish:true` ister.
+Token yalnız Authorization header'ındadır. API girişinde gerçek `Updates.updateId`
+published group eşlemesiyle çözülür; stale cihaz önce güncelleme yapmalıdır.
+
+Kanıtlar: [mobile-shell-bootstrap-evidence.json](docs/mobile-shell-bootstrap-evidence.json),
+[mobile-publish-evidence.json](docs/mobile-publish-evidence.json).
+Son readback bütün kaynak/lock/manifest hash'lerini, parent'ı, yayın eşlemesini ve
+iki succeeded job'ı doğruladı. Create-only duplicate upload gerçek Storage'da
+409 aldı; byte'lar değişmedi. 24 lint/typecheck görevi, 32 unit, 8 shell ve gerçek
+PostgreSQL handoff/reconciliation testi geçti. Geçici owner test session'ı
+finally'de yalnız local scope ile kapatıldı; telefon oturumuna global logout yok.
+
+## Telefon testi ve yerel servisler
+
+Backend HTTPS: `https://able-hand-dictionary-symphony.trycloudflare.com`.
+API, consumer ve Cloudflare test tüneli bu oturum sonunda açık bırakıldı. Mac,
+Docker ve süreçler açık kalmalıdır; bu bir Fly.io/kalıcı deployment değildir.
+Yeni oturumda erişimi doğrula; tünel yeniden başlarsa URL değişebilir. Operator
+komutları/sınırlar: [MOBILE-LIVE-REQUESTS.md](docs/MOBILE-LIVE-REQUESTS.md).
+
+Telefonda Morph panelinden güncellemeyi indirip yeniden başlat. Son update ID'sini
+yukarıdaki kimlikle karşılaştır. Kendi test hesabınla giriş yap, HTTPS adresini
+alana yapıştır ve isteği gönder. İstek kimliği görünene kadar paneli açık tut;
+model/tool/validation/yayın loglarını izle. Tamamlanınca yeni OTA'yı indir ve
+uygula. **Gerçek telefonda cold restart, sayaç etkileşimi ve telefon kaynaklı
+istek kabulü henüz kullanıcı tarafından doğrulanmadı.** Sonraki adım bu kullanıcı
+kabulüdür; backend/EAS kabulü gerçek HTTP istemcisiyle otomatik yapıldı.
+
+Sonraki isteğin base'i son DB satırından değil EAS head → published build →
+snapshot eşlemesinden alınmalı. Yerel `.morph/` Git dışındadır; bu kabulün child
+kaynakları artık hosted Storage/DB'de de vardır. Hard-kill/ambiguous publication
+sonrası otomatik lease takeover/requeue yoktur; operatör uzlaştırması gerekir.
+Yerel subscription auth için `USER` korunmalıdır. Yeni dependency/native yetenek
+ve ikinci kullanıcı dağıtımı bu işin kapsamına eklenmedi.
+
+Aşağıdaki bölümler önceki durum kayıtlarıdır.
+
 ## Hosted backend → agent → kalıcı child kabulü geçti — 2 Kasım 2026
 
 Kullanıcı hosted migration ve yayınsız DB/private Storage kabul yazımlarını açıkça

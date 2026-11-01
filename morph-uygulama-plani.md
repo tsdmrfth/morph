@@ -21,8 +21,15 @@ validation/export ile geçti; auth/DB/Storage/EAS fixture'dır. Migration yerel
 PostgreSQL'de doğrulandı; 2 Kasım'da kullanıcı hosted yazmayı açıkça onayladı.
 Migration uygulanıp gerçek DB tipleri üretildi. Authenticated request → gerçek
 Sonnet → izole validation/export → kalıcı geçerli child/polling/readback kabulü
-[geçti](docs/agent-backend-evidence.json). EAS yayını ve deployment yok; mobil
-panel/API bağlantısı ve otomatik publish zinciri sıradadır.
+[geçti](docs/agent-backend-evidence.json). Bu ilk kabul yayınsızdı; sonraki mobil/EAS kabulü aşağıda kayıtlıdır. Fly.io deployment yok.
+
+2 Kasım devamında kullanıcı EAS yayınını ve canlı logları kapsama aldı. Mobil
+panel authenticated intake, 1 sn owner-scoped log polling ve update ID eşlemesine
+bağlandı. Agent → validation → kalıcı child → build → EAS zinciri ve request kilidi
+publication/reconciliation sonuna kadar tamamlandı. Yeni committed shell
+`278e511` ile gerçek HTTPS + SDK + EAS kabulü [geçti](docs/mobile-publish-evidence.json).
+Fiziksel telefon cold restart/istek/etkileşim kabulü bekliyor. Yerel HTTPS test
+servisleri açık; Fly.io deployment yapılmadı. [Telefon adımları](docs/MOBILE-LIVE-REQUESTS.md).
 
 ## 1. Teknoloji Kararları
 
@@ -183,8 +190,8 @@ Snapshot blob'ları Supabase Storage'da: `snapshots/{userId}/{snapshotId}/{path}
 
 ### Faz 5 — Backend API + uçtan uca akış
 
-- `apps/backend-api`: authenticated intake ve owner-scoped request polling eklendi; worker validation-only child saklamayla terminal olur. Otomatik build/publish enqueue yok. Hosted yayınsız kabul geçti; [sınırlar](docs/AGENT-BACKEND.md).
-- Agent → validation → persistence boyunca request açık tutulur; çakışan intake 409 ile yeniden denemeye bırakılır. İleride publish zinciri eklenirken terminal publication/reconciliation sonuna taşınmalıdır.
+- `apps/backend-api`: authenticated intake ve owner-scoped request polling eklendi; worker validation-only modda child saklamayla, publish modunda publication/reconciliation sonunda terminal olur. Opt-in publish için atomik build handoff ve EAS yayını eklendi. Hosted/EAS kabulü geçti; [sınırlar](docs/AGENT-BACKEND.md).
+- Agent → validation → persistence boyunca request açık tutulur; çakışan intake 409 ile yeniden denemeye bırakılır. Publish request terminali publication/reconciliation sonuna kadar açık tutulur.
 - §4'teki index'e ek olarak agent → build/publish zinciri boyunca sonraki isteği beklet; base snapshot'ı EAS/DB eşlemesinden sabitle, eksik yayın kayıtlarını uzlaştır
 
 ### Faz 6 — Admin CLI
@@ -206,4 +213,4 @@ Bu geçişte snapshot kaynakları, sabit build girdileri ve lockfile yaklaşım�
 
 ## 7. Karar Durumu
 
-MVP kapsamı ve temel teknoloji kararları (pnpm+Turborepo, Supabase, Fly.io Docker worker'ları, MVP'de `eas update`/tek channel, Postgres-tabanlı job kuyruğu, Sonnet+Opus escalation, CLI-only admin) yukarıdaki fazlara işlendi. Faz 2 ve Faz 3 yerel worker kabulü tamamlandı. Faz 4'ün runner izolasyonu ve yayınsız yerel agent snapshot kabulü doğrulandı. Hosted snapshot/backend yayınsız job zinciri 2 Kasım'da tamamlandı. Sırada mobil panel/API bağlantısı, publish zinciri ve yeni shell sürümünde adapter uygulaması var; Fly.io yerleşimi ayrıca doğrulanacaktır.
+MVP kapsamı ve temel teknoloji kararları (pnpm+Turborepo, Supabase, Fly.io Docker worker'ları, MVP'de `eas update`/tek channel, Postgres-tabanlı job kuyruğu, Sonnet+Opus escalation, CLI-only admin) yukarıdaki fazlara işlendi. Faz 2 ve Faz 3 yerel worker kabulü tamamlandı. Faz 4'ün runner izolasyonu ve yayınsız yerel agent snapshot kabulü doğrulandı. Hosted snapshot/backend yayınsız job zinciri 2 Kasım'da tamamlandı. Mobil panel/canlı log ve publish zinciri de tamamlandı. Sırada fiziksel telefon kabulü ve sonraki ayrı kapsam olarak adapter uygulaması var; Fly.io yerleşimi ayrıca doğrulanacaktır.

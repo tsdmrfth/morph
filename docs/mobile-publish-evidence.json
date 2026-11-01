@@ -1,0 +1,185 @@
+{
+  "schemaVersion": 1,
+  "started": "2026-11-01T21:45:36.037Z",
+  "completed": "2026-11-01T21:56:11.880Z",
+  "node": "24.22.2",
+  "api": "https://able-hand-dictionary-symphony.trycloudflare.com",
+  "shellCommit": "278e5117811c6b8b78e356f4f94aaf4f5f2a8ef7",
+  "jobId": "91c12d70-0a04-46a8-869f-38fa81bd1c11",
+  "requestId": "bd63804d-32f7-497e-9f63-765ca13947cb",
+  "snapshotId": "953c37b9-b4e6-4197-89c5-3481ec90d553",
+  "parentSnapshotId": "26dd02de-dfcd-41c2-8ad1-52636c61e8f2",
+  "manifestHash": "50a6c4d31bc95299244907e3df27c39918256f4d542d7e01cec4b278923206f7",
+  "localManifestHash": "ad2a6fedefe8da8d05a088e43d155ab2dd9c9b6e3b0142bba69ed9797850676a",
+  "attempts": [
+    {
+      "attempt": 1,
+      "model": "sonnet",
+      "outcome": "passed"
+    }
+  ],
+  "validation": {
+    "runnerImage": "sha256:05b2020787413441473f16140d23e5341231a78ccb3384a40679184c4e8c5f9c",
+    "nativeManifestHash": "454608676eeacb577272d204a2a7c8c21564c20a0af27fe1102ec8da90f16766",
+    "artifacts": [
+      {
+        "path": "_expo/static/js/ios/index-0ef4c5f128f9cd9ae65c5c2c72eba51f.hbc",
+        "sha256": "7629c1f94b8f5497fb0f09fde0f555786d3369a7a99f566f8de327119090ddea",
+        "bytes": 2344367
+      },
+      {
+        "path": "metadata.json",
+        "sha256": "ff4661e0e57355de6c1bb0f3e2c9eb21c920466198c29535431a9fc3774041f3",
+        "bytes": 142
+      }
+    ]
+  },
+  "buildId": "51fc41d8-6951-4497-ac00-7565a821ea98",
+  "update": {
+    "id": "01a1991c-8c37-7500-87e5-61983f8432e4",
+    "group": "225689ac-03b5-4b15-8c57-44eb0dc7713a",
+    "branch": "production",
+    "message": "morph-build:51fc41d8-6951-4497-ac00-7565a821ea98",
+    "runtimeVersion": "morph-sdk58-v2",
+    "platform": "ios"
+  },
+  "manifest": {
+    "schemaVersion": 1,
+    "snapshotId": "953c37b9-b4e6-4197-89c5-3481ec90d553",
+    "userId": "daa7bf2a-7129-49ce-b623-c5ca386bb94c",
+    "parentSnapshotId": "26dd02de-dfcd-41c2-8ad1-52636c61e8f2",
+    "baseShellCommit": "278e5117811c6b8b78e356f4f94aaf4f5f2a8ef7",
+    "runtimeVersion": "morph-sdk58-v2",
+    "dependencyLockHash": "f7ce5b4d64e180983436bcab3556f2fd7aaca71ee9e0407ab3b0b42a204f5223",
+    "sourceManifestHash": "387c0a9fb2122e8794262aedf8669a6972d35b7afef3c3bac2f54e7923798283",
+    "sourceFiles": [
+      {
+        "path": "eslint.config.js",
+        "sha256": "7b549fedfe60d37f60d4825c0fb6d99a87141f74fa87eedb2beab081474685a8"
+      },
+      {
+        "path": "package.json",
+        "sha256": "77e67b0da199db8cc86c6d427b7e890488ae1495d141a25d19f8d94b704e22d1"
+      },
+      {
+        "path": "src/App.tsx",
+        "sha256": "555b389300d61e12e289195fa5df71eab33c74af0f83f4ab4e3a64f70c0396a4"
+      },
+      {
+        "path": "tsconfig.json",
+        "sha256": "e3acdabcc99897a4f576a3ca4ecad8bc5eccc43324b2eaffb1d1745dcef0a972"
+      }
+    ],
+    "status": "valid",
+    "requestSummary": "S0 ekranına sayaç ekle"
+  },
+  "publicationResult": {
+    "id": "01a1991c-8c37-7500-87e5-61983f8432e4",
+    "group": "225689ac-03b5-4b15-8c57-44eb0dc7713a",
+    "branch": "production",
+    "message": "morph-build:51fc41d8-6951-4497-ac00-7565a821ea98",
+    "platform": "ios",
+    "artifacts": [
+      {
+        "path": "_expo/static/js/ios/index-0ef4c5f128f9cd9ae65c5c2c72eba51f.hbc",
+        "bytes": 2344367,
+        "sha256": "971bc07f0e6eaf4e34ca93daabd48e8facfb8260c9aca8ccb2d103e0ee76efb5"
+      },
+      {
+        "path": "metadata.json",
+        "bytes": 142,
+        "sha256": "ff4661e0e57355de6c1bb0f3e2c9eb21c920466198c29535431a9fc3774041f3"
+      }
+    ],
+    "runnerImage": "sha256:05b2020787413441473f16140d23e5341231a78ccb3384a40679184c4e8c5f9c",
+    "sourceGroup": null,
+    "sourceBuildId": null,
+    "runtimeVersion": "morph-sdk58-v2",
+    "nativeManifestHash": "454608676eeacb577272d204a2a7c8c21564c20a0af27fe1102ec8da90f16766"
+  },
+  "observedWhileRunning": true,
+  "events": [
+    {
+      "id": 1,
+      "code": "request_queued",
+      "created_at": "2026-11-01T21:45:44.183418+00:00"
+    },
+    {
+      "id": 2,
+      "code": "request_running",
+      "created_at": "2026-11-01T21:45:44.699843+00:00"
+    },
+    {
+      "id": 3,
+      "code": "agent_sonnet",
+      "created_at": "2026-11-01T21:45:53.290341+00:00"
+    },
+    {
+      "id": 4,
+      "code": "tool_read_file",
+      "created_at": "2026-11-01T21:46:00.792784+00:00"
+    },
+    {
+      "id": 5,
+      "code": "tool_list_dir",
+      "created_at": "2026-11-01T21:46:00.961924+00:00"
+    },
+    {
+      "id": 6,
+      "code": "tool_write_file",
+      "created_at": "2026-11-01T21:46:08.613447+00:00"
+    },
+    {
+      "id": 7,
+      "code": "static_check",
+      "created_at": "2026-11-01T21:46:11.742027+00:00"
+    },
+    {
+      "id": 8,
+      "code": "runner_validation",
+      "created_at": "2026-11-01T21:46:11.995734+00:00"
+    },
+    {
+      "id": 9,
+      "code": "snapshot_stored",
+      "created_at": "2026-11-01T21:48:43.285693+00:00"
+    },
+    {
+      "id": 10,
+      "code": "request_publishing",
+      "created_at": "2026-11-01T21:48:43.439227+00:00"
+    },
+    {
+      "id": 11,
+      "code": "build_export",
+      "created_at": "2026-11-01T21:48:44.43373+00:00"
+    },
+    {
+      "id": 12,
+      "code": "eas_publish",
+      "created_at": "2026-11-01T21:55:33.210639+00:00"
+    },
+    {
+      "id": 13,
+      "code": "request_succeeded",
+      "created_at": "2026-11-01T21:55:48.169506+00:00"
+    }
+  ],
+  "temporaryOwnerSession": true,
+  "published": true,
+  "deployed": false,
+  "deviceAcceptance": false,
+  "temporaryOwnerSessionClosed": true,
+  "readback": {
+    "completed": "2026-11-01T21:56:43.074Z",
+    "requestSucceeded": true,
+    "jobSucceeded": true,
+    "parentInputsUnchanged": true,
+    "childSourceChanged": true,
+    "fullHostedHashesVerified": true,
+    "localHashesVerified": true,
+    "duplicateCreateOnlyRejected": true,
+    "duplicateStatusCode": 409,
+    "childBuildCount": 1
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "completed": "2026-11-01T21:44:02.523Z",
+  "shellCommit": "278e5117811c6b8b78e356f4f94aaf4f5f2a8ef7",
+  "runtimeVersion": "morph-sdk58-v2",
+  "dependencyLockHash": "f7ce5b4d64e180983436bcab3556f2fd7aaca71ee9e0407ab3b0b42a204f5223",
+  "snapshotId": "26dd02de-dfcd-41c2-8ad1-52636c61e8f2",
+  "buildId": "ab3c0b7e-8494-4a61-8e23-e6d7a3388dea",
+  "id": "01a19911-6989-70ed-8599-99db611bd3aa",
+  "group": "dcadeb15-ce79-4556-b203-1683cf668204",
+  "branch": "production",
+  "message": "morph-build:ab3c0b7e-8494-4a61-8e23-e6d7a3388dea",
+  "platform": "ios",
+  "published": true,
+  "deployed": false
+}

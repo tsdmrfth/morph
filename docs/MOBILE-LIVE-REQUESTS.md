@@ -36,7 +36,7 @@ uygulaması yoktur.
 
 ```bash
 export PATH=/private/tmp/sprout-node/node_modules/node/bin:$PATH
-export MORPH_HEAD_SHELL_COMMIT=<mobile-shell-commit>
+export MORPH_HEAD_SHELL_COMMIT=278e5117811c6b8b78e356f4f94aaf4f5f2a8ef7
 MORPH_ALLOW_PUBLISH=1 pnpm agent-backend serve
 AGENT_AUTH_MODE=subscription pnpm agent-backend poll --local-subscription
 /private/tmp/morph-cloudflared/cloudflared tunnel --url http://127.0.0.1:3000 --no-autoupdate
@@ -60,5 +60,24 @@ başlat. Cihaz cold restart/etkileşim kabulü kullanıcı tarafından ayrıca d
 - API: kullanıcı sınırı, stale update ID, server-side publish opt-in ve event cursor.
 - Mobil: authenticated publish isteği/log gösterimi, HTTPS zorunluluğu ve mevcut
   oturum/error-boundary testleri.
-- Bootstrap ve gerçek HTTPS request → SDK → validation → build → EAS kabul
-  kayıtları yayın tamamlandığında bu dokümana ve HANDOFF'a eklenecektir.
+- Gerçek HTTPS request → SDK → validation → build → EAS kabulü geçti.
+  Bootstrap: [kanıt](mobile-shell-bootstrap-evidence.json).
+  Canlı log/yayın/readback: [kanıt](mobile-publish-evidence.json).
+  Son update `01a1991c-8c37-7500-87e5-61983f8432e4`, group `225689ac-03b5-4b15-8c57-44eb0dc7713a`.
+  Fiziksel cihaz kabulü kullanıcıyla ayrıca yapılacaktır.
+
+## Bu oturumdaki test adresi
+
+`https://able-hand-dictionary-symphony.trycloudflare.com`
+
+Bu URL geçicidir. API ve consumer açık bırakıldı; önce yeni OTA'yı indirip yeniden
+başlat. İstek kimliği görünene kadar paneli açık tut. Belirsiz yayın için operatör
+uzlaştırmasından sonra paneli yeniden açarak son durumu al.
+
+```bash
+AGENT_AUTH_MODE=subscription MORPH_ACCEPTANCE_API=https://able-hand-dictionary-symphony.trycloudflare.com node scripts/accept-mobile-publish.mjs --local-owner-session
+node scripts/verify-agent-backend-hosted.mjs --published
+```
+
+İlk komut gerçek model ve yeni EAS yayını oluşturur; ikinci komut mevcut kaydın
+hash/terminal durum readback'ini ve beklenen 409 create-only çakışmasını kontrol eder.

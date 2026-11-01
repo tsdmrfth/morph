@@ -1,4 +1,7 @@
-# Yayınsız backend → agent → snapshot
+# Backend → agent → snapshot ve opsiyonel yayın
+
+Güncel mobil/canlı log/yayın akışı [MOBILE-LIVE-REQUESTS.md](MOBILE-LIVE-REQUESTS.md)
+içindedir. Aşağıdaki ilk kabul validation-only modunu anlatır.
 
 2 Kasım 2026 güncellemesi. Branch `feat/expo-shell`, başlangıç `5be0383`.
 Node `24.22.2`, pnpm `11.6.0`. Runner/controller/publisher sınırı ve S0'ın
@@ -34,10 +37,12 @@ edilir; değişmiş base otomatik yeniden seçilmez. Typecheck self-repair önce
 Sonnet → Sonnet → Opus sözleşmesini kullanır. Runner ağ/credential sınırı aynı
 kalır. Request `running` kaldığı sürece sıradaki iş engellenir.
 
-Bu consumer build job enqueue etmez. `succeeded`, yayınsız geçerli child'ın
+Validation-only request (`publish_requested=false`) build job enqueue etmez. Bu
+modda `succeeded`, yayınsız geçerli child'ın
 kalıcılaşmasını ifade eder; EAS aktif sürümü veya cihaz kabulü anlamına gelmez.
-Gelecekte publish zinciri eklenirse request terminali publication/reconciliation
-sonuna taşınmalıdır; sadece ayrı build job enqueue etmek kilidi erken bırakır.
+Publish modu eklendi: açık server opt-in ve `publish:true` ile request terminali
+publication/reconciliation sonuna taşınır; build handoff aynı transaction
+içindedir. Canlı log endpoint'i de owner-scoped'dur.
 
 `GET /requests/:id` authenticated kullanıcıya yalnızca kendi request durumu,
 sonuç snapshot ID'si, kontrollü hata kodu ve zamanlarını döndürür. Prompt,

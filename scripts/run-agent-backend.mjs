@@ -46,11 +46,12 @@ try {
       edit: (workspace, model, prompt, report) => runClaude(workspace, auth, model, prompt, report),
     };
     const workerId = `agent-${randomUUID()}`;
+    console.log(JSON.stringify({ event: "worker_ready", workerId }));
     do {
       try {
         // Log identifiers only; do not echo provider errors, diagnostics or request/source text.
         const output = await consumeAgentJob(client, workerId, options);
-        console.log(JSON.stringify(output ? { event: "agent_completed", jobId: output.jobId,
+        if (output || command === "once") console.log(JSON.stringify(output ? { event: "agent_completed", jobId: output.jobId,
           requestId: output.requestId, snapshotId: output.snapshotId } : { event: "agent_idle" }));
         const claimed = await client.rpc("claim_build_job", { p_worker_id: workerId });
         if (claimed.error) throw new Error("build_claim_failed");
