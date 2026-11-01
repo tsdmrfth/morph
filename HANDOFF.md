@@ -1,5 +1,47 @@
 # Morph — Expo Shell Handoff
 
+## Faz 4 hazırlığı — yerel runner izolasyonu — 1 Kasım 2026
+
+Branch `feat/expo-shell`, başlangıç `d426a55`; başlangıç ağacı temizdi.
+Node `24.22.2` ve pnpm `11.6.0` kullanıldı. Faz 3 cihaz kabulü aşağıdaki
+kayıtta korunur. İlk Faz 4 hazırlığı olarak build controller/publisher ile
+snapshot kodunun çalıştığı runner ayrıldı.
+
+Runner'a server key, EAS token, host HOME/CLI oturumları, repo veya Docker
+socket'i verilmez. Kilitli dependency kurulumu yalnızca committed seed ile
+ağ açıkken yapılır; snapshot daha sonra ağ kapalı ayrı container'a girer.
+UID 1000, read-only root, salt okunur input'lar, capability kapatma ve kaynak
+sınırları uygulanır. Runner'ın config/node_modules/kaynak ağacı publisher'a
+taşınmaz. Sadece byte olarak doğrulanan bundle/asset'ler ve yeniden oluşturulan
+metadata temiz committed publisher'a geçer. EAS metadata path traversal yolu
+da reddedilir. Docker/image yoksa hostta çalıştırma fallback'i yoktur.
+Republish/reconcile temiz publisher kullanır; yeni yayın planına runner image
+ID'si yazılır. Eski publication/reconciliation sözleşmesi korunur.
+
+Doğrulama: 24 lint/typecheck görevi, 6 shell testi, 11 worker unit testi,
+2 gerçek Docker izolasyon testi ve ağ kapalı gerçek S0 iOS export'u geçti.
+Export iki dosya/2.332.661 byte; native manifest hash'i Faz 3 ile aynı.
+Runner/controller image build'leri ve güncel controller image'ında ağ kapalı
+11 worker unit testi geçti. Supabase/EAS'e işlem yapılmadı;
+yeni snapshot/build/job/yayın yok. Runner izolasyonu, dokümantasyon ve kanıtlar
+kullanıcının isteğiyle birlikte commitlendi; push/PR yapılmadı.
+
+Komutlar, güven sınırı ve sınırlamalar:
+[docs/RUNNER-ISOLATION.md](docs/RUNNER-ISOLATION.md).
+Kanıt: [docs/runner-isolation-evidence.json](docs/runner-isolation-evidence.json).
+Staging yerelde ignore edilen `.runner-tmp/` altındadır; Docker host yolu
+görmelidir. `MORPH_RUNNER_TMP` ve `MORPH_RUNNER_IMAGE` operatör ayarlarıdır.
+Yerel Node controller → Linux Docker runner doğrulandı; container controller'ın
+harici daemon topolojisi ve Fly.io deploy'u henüz doğrulanmadı. Disk kotası ve
+controller hard-kill sonrası sahipsiz Docker kaynak temizliği deployment işidir.
+
+**Sonraki iş:** shell-api `.d.ts` sözleşmesi; ardından shell kaynaklarını
+görmeyen, yalnızca `user-app/` altında çalışan scoped tool'lar, Claude Agent SDK
+auth/self-repair akışı ve statik validation. İlk agent kabulü “S0 ekranına sayaç
+ekle” isteğinden parent S0'a bağlı geçerli snapshot üretmektir. Shell API ve agent
+entegrasyonu henüz uygulanmadı; sayaç snapshot'ı henüz üretilmedi. Agent kaynakları
+çalıştırılmadan önce bu runner sınırı kullanılmalıdır.
+
 ## Faz 3 yerel kabulü tamamlandı — 1 Kasım 2026
 
 Kullanıcı testleri birlikte, adım adım yapmamızı istedi. İlk çalışan S0 worker

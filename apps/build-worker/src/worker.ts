@@ -4,7 +4,7 @@ import type { Tables } from "@morph/db";
 import { assert, buildEnv, json, result, type Client } from "./common.ts";
 import { channel, eas, messageFor, publish, selectUpdate } from "./eas.ts";
 import { loadSnapshot } from "./snapshots.ts";
-import { materializeShell, prepareExport, type BuildRow } from "./materialize.ts";
+import { materializeShell, prepareExport, preparePublisher, type BuildRow } from "./materialize.ts";
 
 async function sourceBuild(client: Client, build: BuildRow) {
   assert(build.source_build_id, "missing_republish_source");
@@ -27,10 +27,7 @@ export async function processBuild(client: Client, repo: string, job: Tables<"jo
       await loadSnapshot(client, build.snapshot_id, build.user_id));
     root = prepared?.root ?? await materializeShell(repo, build.shell_commit);
     // Republish needs EAS tooling/config only, no export. Install locked tooling.
-    if (!prepared) {
-      const { run } = await import("./common.ts");
-      await run("pnpm", ["install", "--frozen-lockfile", "--ignore-scripts"], { cwd: root, timeoutMs: 15 * 60_000 });
-    }
+    if (!prepared) await preparePublisher(root);
     const cwd = `${root}/apps/shell`;
     const target = await channel(cwd, build);
     assert(target.group === build.expected_group_id, "eas_head_changed");
@@ -43,6 +40,7 @@ export async function processBuild(client: Client, repo: string, job: Tables<"jo
       p_job_id: job.id, p_worker_id: workerId,
       p_plan: json({ branch: target.branch, expectedGroup: target.group,
         artifacts: prepared?.artifacts ?? null, nativeManifestHash: prepared?.nativeManifestHash ?? null,
+        runnerImage: prepared?.runnerImage ?? null,
         sourceBuildId: source?.id ?? null, sourceGroup: source?.eas_update_group_id ?? null }),
     }));
     const update = await publish(cwd, build, target.branch, prepared?.env ?? buildEnv(), source?.eas_update_group_id ?? undefined);
@@ -50,6 +48,7 @@ export async function processBuild(client: Client, repo: string, job: Tables<"jo
       p_job_id: job.id, p_worker_id: workerId,
       p_result: json({ ...update, artifacts: prepared?.artifacts ?? null,
         nativeManifestHash: prepared?.nativeManifestHash ?? null,
+        runnerImage: prepared?.runnerImage ?? null,
         sourceBuildId: source?.id ?? null, sourceGroup: source?.eas_update_group_id ?? null }),
     }));
     return update;

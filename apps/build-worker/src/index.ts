@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 import { assert, buildEnv, json, publicEnv, result, run, serviceClient, uuid } from "./common.ts";
 import { storeS0, loadSnapshot, type Inventory } from "./snapshots.ts";
-import { prepareExport } from "./materialize.ts";
+import { materializeShell, prepareExport, preparePublisher } from "./materialize.ts";
 import { poll, reconcile } from "./worker.ts";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
@@ -62,10 +62,17 @@ switch (command) {
   case "once":
     await poll(client, repo, process.env.MORPH_WORKER_ID || `build-${randomUUID()}`, command === "once");
     break;
-  case "reconcile":
+  case "reconcile": {
     assert(args.length === 2, "usage:reconcile_<build-id>_<eas-group>");
-    console.log(JSON.stringify(await reconcile(client, resolve(repo, "apps/shell"), uuid(args[0]!), uuid(args[1]!))));
+    const build = result(await client.from("builds").select("shell_commit").eq("id", uuid(args[0]!)).single());
+    assert(build, "build_missing");
+    const publisher = await materializeShell(repo, build.shell_commit);
+    try {
+      await preparePublisher(publisher);
+      console.log(JSON.stringify(await reconcile(client, resolve(publisher, "apps/shell"), uuid(args[0]!), uuid(args[1]!))));
+    } finally { await rm(publisher, { recursive: true, force: true }); }
     break;
+  }
   default:
     throw new Error("usage:s0|enqueue|republish|check|once|poll|reconcile");
 }

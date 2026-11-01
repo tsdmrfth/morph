@@ -1,0 +1,95 @@
+{
+  "date": "2026-11-01",
+  "timezone": "Europe/Istanbul",
+  "branch": "feat/expo-shell",
+  "startingCommit": "d426a55",
+  "node": "v24.22.2",
+  "pnpm": "11.6.0",
+  "scope": "Phase 4 local runner isolation preparation; no agent integration",
+  "runnerImage": "sha256:f8a8dadafe916d074d40e9e9ea8e343f030c86a885df8247cc83988454044fbb",
+  "controllerImage": "sha256:956adafcc663940e45ee4322f468a3a21264be7e088ec9dd67276e4499504be4",
+  "validation": {
+    "lintAndTypecheckTasks": 24,
+    "shellTests": 6,
+    "workerUnitTests": 11,
+    "dockerIsolationTests": 2,
+    "networkDisabledControllerImageUnitTests": 11,
+    "runnerImageBuild": "passed",
+    "controllerImageBuild": "passed",
+    "isolationChecks": [
+      "Missing runner image fails closed without host fallback",
+      "Runner UID/GID 1000; effective capabilities zero; NoNewPrivs enabled",
+      "Supabase server keys, EXPO_TOKEN and ANTHROPIC_API_KEY absent from runner env and visible proc environs",
+      "Host canary, repo, HOME/CLI sessions, sources, controller and Docker socket unreadable",
+      "Root filesystem, runner script and input bind mount reject writes",
+      "Job volume remains writable; external network request rejected",
+      "Timeout removes container including long-running descendants",
+      "Host canary and read-only input remain unchanged",
+      "Artifact traversal, absolute paths, duplicates, malformed base64 and target mismatches rejected",
+      "Only referenced artifact bytes and reconstructed metadata reach publisher"
+    ],
+    "realIosExport": {
+      "source": "Committed S0 inventory, not a new Storage snapshot",
+      "shellCommit": "1110a4b59566544c10d3166e9caa54b242b94f8c",
+      "runtimeVersion": "morph-sdk58-v2",
+      "publicEnv": "Non-secret fixture values",
+      "stages": [
+        "trusted_seed_locked_install",
+        "offline_native_scan",
+        "offline_typecheck",
+        "offline_expo_export",
+        "trusted_publisher_install",
+        "validated_artifact_transfer"
+      ],
+      "nativeManifestHash": "454608676eeacb577272d204a2a7c8c21564c20a0af27fe1102ec8da90f16766",
+      "artifacts": [
+        {
+          "path": "_expo/static/js/ios/index-cc7b14f8112bab7f0bc1a858711956b8.hbc",
+          "sha256": "11036dd1e6d0e8e7f3fefe42c073b62b3c9abd5f33c56455b6f94d91472d21b7",
+          "bytes": 2332519
+        },
+        {
+          "path": "metadata.json",
+          "sha256": "018bed68fc33d82f491b1e0ad1e7cb9a634fcb49187a9b706f033deb63fb644d",
+          "bytes": 142
+        }
+      ],
+      "bytes": 2332661,
+      "published": false
+    },
+    "resourceAudit": {
+      "remainingRunnerContainers": 0,
+      "remainingJobVolumes": 0
+    }
+  },
+  "commands": [
+    "docker build -t morph-build-runner:phase4 apps/build-worker/runner",
+    "pnpm --filter @morph/build-worker test",
+    "pnpm --filter @morph/build-worker test:runner",
+    "node scripts/verify-runner-export.mjs",
+    "pnpm turbo run typecheck lint --force",
+    "pnpm --filter @morph/shell test",
+    "docker build -f apps/build-worker/Dockerfile -t morph-build-worker:phase4 ."
+  ],
+  "executionNote": "Local Node controller with Linux Docker runners. Host pnpm verification used verifyDepsBeforeRun=false for unchanged dependencies after script metadata changed; installs retained frozen lockfile and ignore-scripts.",
+  "hostedWritesPerformed": false,
+  "easCommandsExecuted": false,
+  "newSnapshotCreated": false,
+  "agentIntegrated": false,
+  "flyDeploymentPerformed": false,
+  "limitations": [
+    "Docker daemon, controller, image and committed seed/toolchain are trusted",
+    "No claim of VM/kernel escape isolation",
+    "Job volume disk quota not yet configured",
+    "Controller hard-kill orphan resource cleanup remains deployment work",
+    "Containerized controller to external daemon shared staging topology not end-to-end tested",
+    "Dependency changes remain rejected",
+    "No new OTA/device acceptance in this preparation"
+  ],
+  "next": [
+    "shell-api declaration contract",
+    "user-app-only scoped agent tools and validation",
+    "Claude Agent SDK auth and repair loop",
+    "Produce a valid S0-parent counter snapshot from the user request"
+  ]
+}

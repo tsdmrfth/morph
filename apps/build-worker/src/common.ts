@@ -25,10 +25,10 @@ export function result<T>(response: { data: T; error: { code?: string; message?:
 }
 export function json(value: unknown): Json { return JSON.parse(JSON.stringify(value)) as Json; }
 
-// Dependency/export subprocesses receive no server credentials or inherited test flags.
+// For trusted controller tooling only. Untrusted code uses the Docker runner.
 export function buildEnv(publicEnv: Record<string, string> = {}): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {
-    PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: process.env.TMPDIR,
+    PATH: process.env.PATH, HOME: "/nonexistent", TMPDIR: "/tmp",
     CI: "1", EXPO_NO_TELEMETRY: "1", EXPO_NO_DOTENV: "1", EAS_NO_VCS: "1",
   };
   return { ...env, ...publicEnv };

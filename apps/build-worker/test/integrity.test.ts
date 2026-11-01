@@ -25,6 +25,7 @@ test("public env rejects server credentials and build subprocesses do not inheri
   process.env.SUPABASE_SECRET_KEY = "private-test-value";
   try {
     assert.equal(buildEnv().SUPABASE_SECRET_KEY, undefined);
+    assert.equal(buildEnv().HOME, "/nonexistent");
     assert.equal(buildEnv().EXPO_PUBLIC_MORPH_TEST_CRASH, undefined);
     assert.throws(() => publicEnv({ EXPO_PUBLIC_SUPABASE_URL: "https://test.supabase.co", EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "sb_secret_x" }));
     assert.throws(() => publicEnv({ EXPO_PUBLIC_SUPABASE_URL: "https://test.supabase.co", EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_x", EXPO_PUBLIC_MORPH_TEST_CRASH: "1" }));

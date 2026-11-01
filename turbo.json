@@ -13,7 +13,9 @@
     "SUPABASE_PUBLISHABLE_KEY",
     "SUPABASE_SECRET_KEY",
     "MORPH_REPO",
-    "MORPH_WORKER_ID"
+    "MORPH_WORKER_ID",
+    "MORPH_RUNNER_IMAGE",
+    "MORPH_RUNNER_TMP"
   ],
   "tasks": {
     "build": {

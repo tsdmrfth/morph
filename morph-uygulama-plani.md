@@ -4,6 +4,12 @@ Bu doküman, [snapshot mimarisindeki](morph-snapshot-mimarisi.md) MVP sözleşme
 
 **Mevcut durum (1 Kasım 2026):** Faz 1, [Faz 2 native kabulü](docs/MORPH-V2-ACCEPTANCE.md) ve [Faz 3 yerel worker kabulü](docs/MORPH-V2-WORKER-ACCEPTANCE.md) tamamlandı. Kalıcı S0, hosted kuyruk, worker yayın/hata/republish ve EAS/DB uzlaştırması doğrulandı. Kullanıcı ikinci cold restart sonrasında S0, yeni republish update kimliği ve embedded/emergency=false değerlerini doğruladı. Eski dirty OTA S0 envanterine bağlanmadı. [Worker kaydı](docs/BUILD-WORKER.md) günceldir; agent entegrasyonu ve Fly.io deployment yok.
 
+Faz 4 hazırlığında [yerel runner credential/filesystem izolasyonu](docs/RUNNER-ISOLATION.md)
+eklendi ve saldırı testleriyle/gerçek S0 export'uyla doğrulandı. Snapshot kodu
+secretsız ve ağ kapalı container'da, EAS ise temiz committed publisher'da çalışır.
+Shell-api ve agent entegrasyonu sıradadır; ilk hedef “S0 ekranına sayaç ekle”
+isteğinden geçerli snapshot üretmektir. Henüz sayaç snapshot'ı üretilmedi.
+
 ## 1. Teknoloji Kararları
 
 | Alan | Karar | Gerekçe |
@@ -147,6 +153,9 @@ Snapshot blob'ları Supabase Storage'da: `snapshots/{userId}/{snapshotId}/{path}
 
 ### Faz 4 — Agent worker
 
+- Önkoşul tamamlandı (yerel): runner/publisher credential ve filesystem ayrımı,
+  snapshot aşamasında kapalı ağ, artifact yolu doğrulaması ve temiz EAS tooling.
+  Kabul ve deployment sınırları: [RUNNER-ISOLATION.md](docs/RUNNER-ISOLATION.md).
 - `packages/shell-api`: `FeatureProps` tipi, storage/http/telemetry adapter sözleşmesi (agent'a `.d.ts` olarak verilir, kaynak kod olarak değil)
 - `apps/agent-worker`: Claude Agent SDK entegrasyonu (§2'deki auth soyutlamasıyla), workspace materialization, scoped tool'lar (`list_dir`/`read_file`/`write_file`, `user-app/` ile sınırlı; shell kaynakları workspace dışında), sistem promptu/kontrat, self-repair loop (2-3 deneme, ardışık başarısızlıkta Opus'a yükselt)
 - `packages/validation`: deny-list statik analiz, dosya sınırı kontrolü — shell dosyaları workspace'te fiziksel olarak hiç bulunmadığı için bu kontrol gerçekte "olması imkânsız" durumları yakalar, ekstra güvenlik katmanıdır
@@ -175,4 +184,4 @@ Bu geçişte snapshot kaynakları, sabit build girdileri ve lockfile yaklaşım�
 
 ## 7. Karar Durumu
 
-MVP kapsamı ve temel teknoloji kararları (pnpm+Turborepo, Supabase, Fly.io Docker worker'ları, MVP'de `eas update`/tek channel, Postgres-tabanlı job kuyruğu, Sonnet+Opus escalation, CLI-only admin) yukarıdaki fazlara işlendi. Faz 2 ve Faz 3 yerel worker kabulü tamamlandı. Sonraki kapsam Faz 4 hazırlığıdır; güvenilmeyen agent kaynakları çalıştırılmadan önce runner credential/filesystem izolasyonu ele alınacaktır. Agent entegrasyonu başlatılmadı.
+MVP kapsamı ve temel teknoloji kararları (pnpm+Turborepo, Supabase, Fly.io Docker worker'ları, MVP'de `eas update`/tek channel, Postgres-tabanlı job kuyruğu, Sonnet+Opus escalation, CLI-only admin) yukarıdaki fazlara işlendi. Faz 2 ve Faz 3 yerel worker kabulü tamamlandı. Faz 4'ün yerel runner izolasyonu önkoşulu doğrulandı; sırada shell-api sözleşmesi ve scoped agent worker var. Agent entegrasyonu başlatılmadı; Fly.io yerleşimi ayrıca doğrulanacaktır.

@@ -1,5 +1,11 @@
 # Faz 3 — S0 ve build worker
 
+**Faz 4 güncellemesi:** Güncel kod artık snapshot'ı ayrı, secretsız ve ağ kapalı
+Docker runner'da export eder; EAS temiz committed publisher'dan çalışır.
+Kurulum ve geçerli güven sınırı için [RUNNER-ISOLATION.md](RUNNER-ISOLATION.md)
+esas alınır. Aşağıdaki Faz 3 kabul kaydı tarihsel kanıttır; yeni izolasyonun
+cihaz/OTA kabulü olarak kullanılmaz. Agent entegrasyonu henüz yoktur.
+
 1 Kasım 2026. Branch `feat/expo-shell`, başlangıç commit’i `9e99d0e`.
 
 S0 private Storage’da altı create-only nesne ve `app_snapshots` satırı olarak
@@ -101,11 +107,11 @@ service-role’a açıktır; mobil istemcinin yazma yetkisi yoktur.
    branch/runtime/platform’unu doğrula ve build/job sonucunu transaction’da yaz.
 
 Public Supabase env değerleri ve kontrollü render hatası bayrağı build girdisidir.
-İleride ortam değişse de export’un hangi değerlerle üretildiği bellidir. Install ve
-export alt süreçlerine server key veya EXPO_TOKEN env’i aktarılmaz. EAS token’ı
-yalnızca EAS komutuna verilir. Bu bir hostile-code sandbox garantisi değildir:
-agent’ın ürettiği güvenilmeyen koddan önce build runner’ın credential/filesystem
-izolasyonu ayrıca ele alınmalıdır. Agent entegrasyonu bu faza dahil değildir.
+İleride ortam değişse de export’un hangi değerlerle üretildiği bellidir. Faz 3'te
+install/export alt süreçlerine server key veya EXPO_TOKEN env'i aktarılmıyordu;
+bu tek başına filesystem izolasyonu değildi. Faz 4 hazırlığında ayrı Docker
+runner, kapalı ağ ve temiz publisher ayrımı eklendi; güncel sınır ve komutlar
+[RUNNER-ISOLATION.md](RUNNER-ISOLATION.md) içindedir. Agent entegrasyonu henüz yoktur.
 
 ## EAS/DB arasındaki kesinti ve rollback
 
@@ -177,11 +183,13 @@ production/v2, embedded=false/emergency=false kaydedilir. Bu kabul bitmeden
 agent entegrasyonuna geçilmez. [Faz 2 kanıtı](MORPH-V2-ACCEPTANCE.md) worker kabulü
 yerine kullanılamaz.
 
-Docker image repo kökünden `docker build -f apps/build-worker/Dockerfile -t
+Faz 3 controller image'ı repo kökünden `docker build -f apps/build-worker/Dockerfile -t
 morph-build-worker:phase3 .` ile oluşturulur. Image kaynak Git geçmişini veya
 secret’ları içermez; shell commit’lerini barındıran ayrı clone runtime’da
 `/sources` yoluna salt okunur bağlanır (`MORPH_REPO=/sources`). CPU/bellek/pid
 sınırlarıyla çalıştırılmalıdır. Fly.io’ya deploy yapılmadı.
+Güncel controller ayrıca güvenilir Docker endpoint'i, ortak staging ve ayrı
+runner image'ı ister; Faz 4 kurulumunu yukarıdaki güncel nottan uygula.
 
 ## Bu oturumdaki doğrulama
 

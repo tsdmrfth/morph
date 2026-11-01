@@ -1,9 +1,10 @@
-import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { randomUUID } from "node:crypto";
 import type { Tables } from "@morph/db";
-import { assert, buildEnv, PROJECT_ID, publicEnv, run, sha256 } from "./common.ts";
-import { gitBlob, writeSources, type loadSnapshot } from "./snapshots.ts";
+import { assert, buildEnv, publicEnv, run, sha256 } from "./common.ts";
+import { gitBlob, validateFiles, writeSources, type loadSnapshot } from "./snapshots.ts";
+import { decodeExport, docker, runnerImage, runnerTempRoot, runContainer, writeExport } from "./runner.ts";
 
 type Snapshot = Awaited<ReturnType<typeof loadSnapshot>>;
 export type BuildRow = Tables<"builds">;
@@ -12,7 +13,7 @@ const shellPaths = ["core/shell", "apps/shell", "packages/config-typescript", "p
 
 export async function materializeShell(repo: string, commit: string): Promise<string> {
   assert(/^[a-f0-9]{40}$/.test(commit), "invalid_shell_commit");
-  const root = await mkdtemp(join(tmpdir(), "morph-build-"));
+  const root = await mkdtemp(join(await runnerTempRoot(repo), "morph-build-"));
   try {
     // Stream only allowlisted committed regular files. No .git, env, native output or workers.
     const tree = await run("git", ["-c", `safe.directory=${repo}`, "ls-tree", "-rz", commit, "--", ...shellPaths], { cwd: repo });
@@ -40,73 +41,59 @@ export async function materializeShell(repo: string, commit: string): Promise<st
   } catch (error) { await rm(root, { recursive: true, force: true }); throw error; }
 }
 
-async function nativeScan(root: string, platform: string) {
-  const cwd = join(root, "apps/shell");
-  const cli = join(cwd, "node_modules/expo/bin/autolinking");
-  const expo = JSON.parse(await run(process.execPath, [cli, "resolve", "--platform", platform === "ios" ? "apple" : "android", "--json"], { cwd }));
-  const rn = JSON.parse(await run(process.execPath, [cli, "react-native-config", "--platform", platform, "--json"], { cwd }));
-  // Root paths are workspace-local; compare package identities and exact versions.
-  const modules = (expo.modules as { packageName: string; packageVersion: string }[])
-    .map(module => [module.packageName, module.packageVersion]);
-  const dependencies = Object.entries(rn.dependencies as Record<string, { root: string }>)
-    .map(async ([name, value]) => [name, JSON.parse(await readFile(join(value.root, "package.json"), "utf8")).version]);
-  return JSON.stringify([...modules, ...await Promise.all(dependencies)].sort((a, b) => String(a[0]).localeCompare(String(b[0]))));
-}
-
-export async function artifactManifest(directory: string) {
-  const files: { path: string; sha256: string; bytes: number }[] = [];
-  let size = 0;
-  async function visit(path: string) {
-    for (const entry of await readdir(join(directory, path), { withFileTypes: true })) {
-      const relative = join(path, entry.name);
-      if (entry.isDirectory()) await visit(relative);
-      else {
-        assert(entry.isFile(), "unsupported_export_entry");
-        const bytes = await readFile(join(directory, relative));
-        size += bytes.length;
-        assert(bytes.length <= 32 * 1024 * 1024 && size <= 64 * 1024 * 1024 && files.length < 2000, "export_size_limit");
-        files.push({ path: relative, sha256: sha256(bytes), bytes: bytes.length });
-      }
-    }
-  }
-  await visit("");
-  assert(files.some(file => file.path === "metadata.json"), "missing_export_metadata");
-  return files.sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+// This workspace has never been writable by a runner and contains only committed
+// trusted files. EAS must never run in the runner volume or consume its tooling.
+export async function preparePublisher(root: string) {
+  const home = join(root, ".publisher-home");
+  await mkdir(home, { recursive: true });
+  await run("pnpm", ["install", "--frozen-lockfile", "--ignore-scripts"], {
+    cwd: root, env: { ...buildEnv(), HOME: home }, timeoutMs: 15 * 60_000,
+  });
 }
 
 export async function prepareExport(repo: string, build: BuildRow, snapshot: Snapshot) {
   assert(snapshot.row.base_shell_commit === build.shell_commit && snapshot.row.runtime_version === build.runtime_version
     && snapshot.row.dependency_lock_hash === build.dependency_lock_hash, "build_snapshot_mismatch");
-  // Phase 3 supports source/assets only. A changed package/lock needs a binary review.
+  // Source/assets only until dependency and binary compatibility support lands.
   const seedPackage = gitBlob(repo, build.shell_commit, "core/user-app/package.json");
   const pkg = snapshot.files.find(file => file.path === "package.json");
   assert(pkg && seedPackage.equals(pkg.bytes)
     && sha256(gitBlob(repo, build.shell_commit, "pnpm-lock.yaml")) === build.dependency_lock_hash, "native_binary_required");
+  validateFiles(snapshot.files);
+  assert(sha256(snapshot.lock) === build.dependency_lock_hash, "lock_hash_mismatch");
+  const image = await runnerImage(); // Mandatory, fail closed before source execution.
   const root = await materializeShell(repo, build.shell_commit);
+  let snapshotRoot: string | undefined;
+  const volume = `morph-work-${randomUUID()}`;
+  let volumeCreated = false;
   try {
-    const cwd = join(root, "apps/shell");
-    const env = buildEnv(publicEnv(build.public_env));
+    snapshotRoot = await mkdtemp(join(await runnerTempRoot(repo), "morph-runner-source-"));
+    await writeSources(snapshotRoot, snapshot.files);
+    const env = publicEnv(build.public_env);
     env.EXPO_PUBLIC_MORPH_TEST_CRASH = build.test_render_failure ? "1" : "0";
-    console.error(JSON.stringify({ event: "build_stage", buildId: build.id, stage: "locked_install" }));
-    await run("pnpm", ["install", "--frozen-lockfile", "--ignore-scripts"], { cwd: root, timeoutMs: 15 * 60_000 });
-    console.error(JSON.stringify({ event: "build_stage", buildId: build.id, stage: "native_scan" }));
-    const baseline = await nativeScan(root, build.platform);
-    await rm(join(root, "core/user-app"), { recursive: true });
-    await writeSources(join(root, "core/user-app"), snapshot.files);
-    await writeFile(join(root, "pnpm-lock.yaml"), snapshot.lock);
-    await run("pnpm", ["install", "--frozen-lockfile", "--ignore-scripts"], { cwd: root, timeoutMs: 15 * 60_000 });
-    assert(await nativeScan(root, build.platform) === baseline, "native_binary_required");
-    console.error(JSON.stringify({ event: "build_stage", buildId: build.id, stage: "typecheck" }));
-    for (const workspace of ["core/user-app", "core/shell", "apps/shell"]) {
-      await run(process.execPath, [join(root, workspace, "node_modules/typescript/bin/tsc"), "--noEmit"], { cwd: join(root, workspace), env });
+    await docker(["volume", "create", volume]);
+    volumeCreated = true;
+    let exported;
+    try {
+      console.error(JSON.stringify({ event: "build_stage", buildId: build.id, stage: "isolated_locked_install" }));
+      await runContainer(image, volume, "bridge", {}, [{ source: root, target: "/input" }], ["/runner/execute.mjs", "install", build.platform]);
+      console.error(JSON.stringify({ event: "build_stage", buildId: build.id, stage: "isolated_offline_export" }));
+      const raw = await runContainer(image, volume, "none", env,
+        [{ source: snapshotRoot, target: "/snapshot" }], ["/runner/execute.mjs", "export", build.platform]);
+      exported = decodeExport(JSON.parse(raw), build.platform, build.runtime_version);
+    } finally {
+      await docker(["volume", "rm", volume]);
+      volumeCreated = false;
     }
-    const config = JSON.parse(await run(process.execPath, [join(cwd, "node_modules/expo/bin/cli"), "config", "--type", "public", "--json"], { cwd, env }));
-    assert(config.runtimeVersion === build.runtime_version && config.extra?.eas?.projectId === PROJECT_ID
-      && config.updates?.requestHeaders?.["expo-channel-name"] === "production", "expo_target_mismatch");
-    console.error(JSON.stringify({ event: "build_stage", buildId: build.id, stage: "expo_export" }));
-    await run(process.execPath, [join(cwd, "node_modules/expo/bin/cli"), "export", "--platform", build.platform, "--output-dir", "dist", "--clear"], { cwd, env });
-    const artifacts = await artifactManifest(join(cwd, "dist"));
-    assert(sha256(await readFile(join(root, "pnpm-lock.yaml"))) === build.dependency_lock_hash, "lock_changed_during_build");
-    return { root, cwd, env, artifacts, nativeManifestHash: sha256(baseline) };
+    // Fresh trusted dependency installation; no node_modules/config/source from
+    // the runner crosses back. Only validated, reconstructed artifact bytes do.
+    await preparePublisher(root);
+    const cwd = join(root, "apps/shell");
+    const artifacts = await writeExport(join(cwd, "dist"), exported.files);
+    return { root, cwd, env: buildEnv(env), artifacts, nativeManifestHash: exported.nativeManifestHash, runnerImage: image };
   } catch (error) { await rm(root, { recursive: true, force: true }); throw error; }
+  finally {
+    if (snapshotRoot) await rm(snapshotRoot, { recursive: true, force: true });
+    if (volumeCreated) await docker(["volume", "rm", volume]);
+  }
 }

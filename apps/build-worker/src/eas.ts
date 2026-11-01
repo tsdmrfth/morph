@@ -49,11 +49,11 @@ export function selectChannel(value: unknown, platform: string, runtime: string)
 export function easEnv(cwd: string, env = buildEnv()): NodeJS.ProcessEnv {
   // Workspaces intentionally have no .git. Avoid pre-JSON Git-root warnings and
   // keep EAS's project root at the materialized monorepo, not apps/shell.
-  return { ...env, EAS_PROJECT_ROOT: join(cwd, "../.."), EXPO_TOKEN: process.env.EXPO_TOKEN };
+  return { ...env, HOME: process.env.HOME, EAS_PROJECT_ROOT: join(cwd, "../.."), EXPO_TOKEN: process.env.EXPO_TOKEN };
 }
 export function eas(cwd: string, args: string[], env = buildEnv()) {
-  // Token is available only to EAS. Non-interactive containers require EXPO_TOKEN;
-  // local acceptance may use the existing CLI session under HOME.
+  // Only call this on the clean trusted publisher workspace, never a runner
+  // volume. Local operator mode may use the existing CLI session under HOME.
   return run(process.execPath, [join(cwd, "node_modules/eas-cli/bin/run"), ...args], {
     cwd, env: easEnv(cwd, env), timeoutMs: 10 * 60_000,
   });
