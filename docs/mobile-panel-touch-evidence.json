@@ -1,0 +1,70 @@
+{
+  "started": "2026-11-01T22:34:38.832Z",
+  "shellCommit": "4ef132d75edc2079ba09759bf0084cb5aed787bd",
+  "runtimeVersion": "morph-sdk58-v2",
+  "expectedGroup": "225689ac-03b5-4b15-8c57-44eb0dc7713a",
+  "sourceBuildId": "51fc41d8-6951-4497-ac00-7565a821ea98",
+  "sourceSnapshotId": "953c37b9-b4e6-4197-89c5-3481ec90d553",
+  "snapshotId": "1f4cb96d-7eb6-4411-95b4-5488bbcdaf01",
+  "sourceManifestHash": "387c0a9fb2122e8794262aedf8669a6972d35b7afef3c3bac2f54e7923798283",
+  "manifestHash": "e1efbb729b58d0a343bc157e2838c1c6c18c5232218a09a7b84b76ae211bebaa",
+  "nativeTouchFixturePassed": true,
+  "published": true,
+  "deviceAcceptance": false,
+  "buildId": "463c35fb-9346-45ed-aee4-543ea48375f7",
+  "manualPrepublicationRecovery": {
+    "controllerConfirmedStopped": true,
+    "publicationState": "none",
+    "sameJobId": "e6ac0410-70f1-40de-9fc8-841b784293e5",
+    "sameWorkerId": "shell-touch-fix-1d33c423-b585-4051-bcf1-12ac45163cfb",
+    "resumed": "2026-11-01T22:41:16.203Z"
+  },
+  "completed": "2026-11-01T22:44:44.398Z",
+  "update": {
+    "id": "01a19949-36a3-7bd4-9d8a-382a1318a32a",
+    "group": "00e9b374-ed94-468a-98cf-c2fb78574db1",
+    "branch": "production",
+    "message": "morph-build:463c35fb-9346-45ed-aee4-543ea48375f7",
+    "platform": "ios",
+    "artifacts": [
+      {
+        "path": "_expo/static/js/ios/index-a384db47145046120d94ff5e971d6df7.hbc",
+        "bytes": 2344874,
+        "sha256": "e1483f10c20c597d66f2abaed72d0b698d4c75129238becc1b2e703d9e6a12c9"
+      },
+      {
+        "path": "metadata.json",
+        "bytes": 142,
+        "sha256": "2c123b0667e1d2b1b11f96392d78561fc677eca2a0ef2a35b713f0545082115d"
+      }
+    ],
+    "runnerImage": "sha256:05b2020787413441473f16140d23e5341231a78ccb3384a40679184c4e8c5f9c",
+    "sourceGroup": null,
+    "sourceBuildId": null,
+    "runtimeVersion": "morph-sdk58-v2",
+    "nativeManifestHash": "454608676eeacb577272d204a2a7c8c21564c20a0af27fe1102ec8da90f16766"
+  },
+  "readback": {
+    "completed": "2026-11-01T22:45:07.715Z",
+    "buildSucceeded": true,
+    "jobSucceeded": true,
+    "publishedMappingVerified": true,
+    "allHostedSourceAndLockBytesPreserved": true,
+    "newManifestHashVerified": true,
+    "nativeManifestMatchesPrevious": true,
+    "oldPublishedBuildUnchanged": true
+  },
+  "nativePublishedAcceptance": {
+    "device": "iPhone SE (3rd generation), iOS 26.5 simulator",
+    "installedNativeCheckOnLaunch": "ALWAYS",
+    "installedNativeLaunchWaitMs": 0,
+    "manualUpdateButtonUsed": false,
+    "coldLaunches": 2,
+    "observedRunningUpdateId": "01a19949-36a3-7bd4-9d8a-382a1318a32a",
+    "embedded": false,
+    "emergencyLaunch": false,
+    "closeButtonPassed": true,
+    "counterStillPresent": true,
+    "physicalPhoneAcceptance": false
+  }
+}

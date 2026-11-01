@@ -36,7 +36,7 @@ uygulaması yoktur.
 
 ```bash
 export PATH=/private/tmp/sprout-node/node_modules/node/bin:$PATH
-export MORPH_HEAD_SHELL_COMMIT=278e5117811c6b8b78e356f4f94aaf4f5f2a8ef7
+export MORPH_HEAD_SHELL_COMMIT=4ef132d75edc2079ba09759bf0084cb5aed787bd
 MORPH_ALLOW_PUBLISH=1 pnpm agent-backend serve
 AGENT_AUTH_MODE=subscription pnpm agent-backend poll --local-subscription
 /private/tmp/morph-cloudflared/cloudflared tunnel --url http://127.0.0.1:3000 --no-autoupdate
@@ -82,15 +82,18 @@ node scripts/verify-agent-backend-hosted.mjs --published
 İlk komut gerçek model ve yeni EAS yayını oluşturur; ikinci komut mevcut kaydın
 hash/terminal durum readback'ini ve beklenen 409 create-only çakışmasını kontrol eder.
 
-## Panel dokunma düzeltmesi — yayın onayı bekliyor
+## Panel dokunma düzeltmesi — yayınlandı
 
 `4ef132d` native Modal yerine aynı uygulama kökünde açılan panel kullanır.
 Ayrı offline simülatör fixture'ında Kapat, yeniden aç, Çıkış yap ve Gönder
 handler'ına erişim doğrulandı; dokuz shell testi, typecheck/lint geçti.
-Production yayını otomatik onay incelemesince bu build için açık onay eksikliğiyle
-reddedildi; komut başlamadı ve hosted yazım yapılmadı.
+İlk otomatik yayın onayı reddi kullanıcının “Evet yayinla” açık onayıyla çözüldü.
+Yayınlanan iOS update: `01a19949-36a3-7bd4-9d8a-382a1318a32a`;
+group: `00e9b374-ed94-468a-98cf-c2fb78574db1`.
+Build/job succeeded; kaynak/lock byte'ları korundu ve native manifest eşleşti.
+Kanıt: [mobile-panel-touch-evidence.json](mobile-panel-touch-evidence.json).
 
-Açık yayın onayından sonra mevcut EAS head yeniden doğrulanarak:
+Tamamlanan yayının komutu (tekrar çalıştırma):
 
 ```bash
 export PATH=/private/tmp/sprout-node/node_modules/node/bin:$PATH
@@ -104,6 +107,10 @@ create-only başlangıç kaydıdır; kısmi/başarısız çalıştırmadan sonra
 tekrarlama. Önce snapshot/build kimlikleriyle readback ve gerekiyorsa uzlaştırma yap.
 Mevcut local consumer atomic claim'i kazanırsa script o build'in sonucunu bekler.
 
-Yayın sonrası donmuş paneli aşmak için uygulamayı tamamen kapatıp aç; ON_LOAD
-kontrolü OTA'yı indirdikten sonra tekrar kapatıp açmak gerekebilir. Yeni update ID,
-Kapat/Gönder/Çıkış dokunmaları ve yeni telefon isteği ayrıca doğrulanmalıdır.
+Düğmesiz alım kurulu production uygulamasında simülatörle doğrulandı: native
+`EXUpdatesCheckOnLaunch=ALWAYS`, launch wait `0`; update düğmesine basmadan iki
+cold restart sonrası yeni update ID çalıştı. Gerçek OTA'da Kapat dokunması geçti,
+sayaç görünür kaldı. Telefonda tamamen kapat/aç, indirme için uygulamayı açık tut,
+sonra tekrar tamamen kapat/aç. Fiziksel telefon ve yeni istek/yayın kabulü henüz
+tamamlanmadı. Mevcut API/consumer eski trusted shell ile EAS head okumaya devam
+ediyor; yukarıdaki servis komutları sonraki başlangıç için yeni shell'e pinlidir.

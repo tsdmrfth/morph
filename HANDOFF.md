@@ -28,15 +28,35 @@ ve native manifest eşleşmesi olmadan yayın yok; mevcut izole worker/publisher
 zinciri kullanılır. Belirsizlikte kör yeniden çalıştırma yapılmaz; evidence
 kimliklerinden readback/reconciliation gerekir.
 
-**Yayın yapılmadı.** Otomatik onay incelemesi yeni production OTA için bu build'e
-özel açık kullanıcı onayı bulunmadığı gerekçesiyle komutu çalışmadan reddetti.
-Hosted seed/build/Storage yazımı da olmadı. Kullanıcıya somut düzeltme ve
-production iOS OTA etkisi bildirilip açık yayın onayı istenmelidir. Push/PR yok.
-Onaydan sonra önce EAS head'i tekrar doğrula; beklenen son kayıtlı group hâlâ
-`225689ac-03b5-4b15-8c57-44eb0dc7713a`, snapshot `953c37b9-b4e6-4197-89c5-3481ec90d553`.
-Panelin update düğmesi de etkilendiğinden OTA alımı uygulamayı tamamen kapat/aç
-ile denenmeli (ON_LOAD); gerekiyorsa ikinci cold restart ile indirilen OTA açılır.
-Tam fiziksel cihaz ve telefon kaynaklı istek/yeni OTA kabulü tamamlanmış sayılmaz.
+**Yayın tamamlandı.** Kullanıcının “Evet yayinla” açık onayından sonra
+production head tekrar doğrulandı; yeni root seed mevcut published snapshot'ın
+sayaç kaynaklarını ve lock byte'larını aynen korur. Kaynak commit `4ef132d75edc2079ba09759bf0084cb5aed787bd`.
+
+- Yeni snapshot: `1f4cb96d-7eb6-4411-95b4-5488bbcdaf01`.
+- Kaynak snapshot: `953c37b9-b4e6-4197-89c5-3481ec90d553`.
+- Build: `463c35fb-9346-45ed-aee4-543ea48375f7`.
+- Group: `00e9b374-ed94-468a-98cf-c2fb78574db1`.
+- iOS update: `01a19949-36a3-7bd4-9d8a-382a1318a32a`.
+- Runtime: `morph-sdk58-v2`; channel/branch `production`.
+
+İlk controller oturum kesintisinde export sırasında durdu. Eski controller/publisher
+süreçlerinin bittiği ve DB `publication_state=none` olduğu kontrol edildi. Yeni
+job/requeue/lease takeover yapılmadan aynı job ve worker kimliğiyle operatör
+kontrolünde prepublication build tekrar export edildi ve yayın tamamlandı.
+Belirsiz EAS sonucu yok. Hosted readback build/job succeeded, published update
+mapping, bütün kaynak/lock byte'ları, manifest hash'i ve önceki binary ile native
+manifest eşleşmesini doğruladı. Kanıt: `docs/mobile-panel-touch-evidence.json`.
+
+**Düğmesiz gerçek OTA alımı simülatörde geçti:** Kurulu native binary'de
+`EXUpdatesCheckOnLaunch=ALWAYS`, launch wait `0` okundu. Update düğmesine basmadan
+iki cold restart yapıldı; Morph paneli yeni update ID'yi, Embedded=false ve
+emergency=false gösterdi. Yayınlanan gerçek OTA'da Kapat dokunması paneli kapattı;
+sayaç ekranı korunuyor. Fiziksel telefon kabulü ve telefondan yeni istek/OTA
+kabulü hâlâ kullanıcıyla yapılacak. Sonraki isteğin base'ini yeni EAS group →
+published build → snapshot eşlemesinden çöz; son DB satırını aktif kabul etme.
+Yerel API/consumer/tünel yeniden başlatılmadı; `USER` ve subscription auth korundu.
+Push/PR/Fly.io deployment yapılmadı. İlk otomatik yayın onayı reddi açık kullanıcı
+onayıyla çözüldü.
 
 Aşağıdaki bölüm önceki başarılı backend/EAS kabulünün kaydıdır.
 
