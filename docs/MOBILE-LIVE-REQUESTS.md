@@ -68,14 +68,17 @@ başlat. Cihaz cold restart/etkileşim kabulü kullanıcı tarafından ayrıca d
 
 ## Bu oturumdaki test adresi
 
-`https://able-hand-dictionary-symphony.trycloudflare.com`
+`https://encoding-age-retrieve-disposal.trycloudflare.com`
 
+Bu URL, eski tünel 530 döndükten sonra kullanıcının açık onayıyla yeniden
+açıldı. API/consumer yeni trusted shell `4ef132d` ile yeniden başlatıldı.
+Telefon panelindeki eski HTTPS adresini bu yeni adresle değiştir.
 Bu URL geçicidir. API ve consumer açık bırakıldı; önce yeni OTA'yı indirip yeniden
 başlat. İstek kimliği görünene kadar paneli açık tut. Belirsiz yayın için operatör
 uzlaştırmasından sonra paneli yeniden açarak son durumu al.
 
 ```bash
-AGENT_AUTH_MODE=subscription MORPH_ACCEPTANCE_API=https://able-hand-dictionary-symphony.trycloudflare.com node scripts/accept-mobile-publish.mjs --local-owner-session
+AGENT_AUTH_MODE=subscription MORPH_ACCEPTANCE_API=https://encoding-age-retrieve-disposal.trycloudflare.com node scripts/accept-mobile-publish.mjs --local-owner-session
 node scripts/verify-agent-backend-hosted.mjs --published
 ```
 

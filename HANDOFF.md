@@ -1,5 +1,24 @@
 # Morph — Expo Shell Handoff
 
+## Telefon gönderim hatası: yerel servisler yeniden açıldı — 2 Kasım 2026
+
+Panel fix OTA cihazda çalışıyor (`01a19949-36a3-7bd4-9d8a-382a1318a32a`),
+fakat kullanıcı Gönder sonrası genel hata gördü. Kontrolde API port 3000 kapalı,
+eski Quick Tunnel HTTP 530 idi; sahibin yeni request kaydı ve açık job'ı yoktu.
+API/worker yeni trusted shell `4ef132d75edc2079ba09759bf0084cb5aed787bd` ile
+başlatıldı; backend_listening ve worker_ready alındı. Node `24.22.2`, pnpm
+`11.6.0`, subscription auth ve `USER` korundu, server publish opt-in açık.
+İlk tünel açma isteği otomatik onay incelemesince özel ağ erişim onayı eksikliğiyle
+reddedildi. Kullanıcı 127.0.0.1:3000'daki Bearer doğrulamalı istek/owner-log API'sini
+geçici Cloudflare HTTPS üzerinden açmayı açıkça onayladı; tünel sonra açıldı.
+
+**Yeni telefon backend adresi:**
+`https://encoding-age-retrieve-disposal.trycloudflare.com`.
+Eski `able-hand-dictionary-symphony` adresini telefon panelinde değiştir.
+API ve yeni HTTPS adresi beklenen unauthenticated 401 ile doğrulanır. Geçici
+servisler Mac/Docker açıkken çalışır; Fly.io deployment yok. Yeni telefon
+isteği ve sonraki OTA kabulü henüz tamamlanmadı. API/worker/tünel açık bırakıldı.
+
 ## Mobil panel dokunma düzeltmesi — 2 Kasım 2026
 
 Kullanıcı güncel OTA'da Morph panelindeki Gönder, Çıkış yap ve Kapat düğmelerinin
