@@ -2,7 +2,7 @@
 
 Bu doküman, [snapshot mimarisindeki](morph-snapshot-mimarisi.md) MVP sözleşmesinin yapım sırasıdır. İlk sürüm tek kullanıcı/test cihazı ve tek `production` EAS channel ile çalışır. Rollback, admin CLI'dan önceki çalışan update group'unu republish etmektir; custom OTA, aktif snapshot pointer'ı ve uygulama içi rollback ekranı MVP sonrası kapsamındadır.
 
-**Mevcut durum (1 Kasım 2026):** Faz 1, [Faz 2 native kabulü](docs/MORPH-V2-ACCEPTANCE.md) ve [Faz 3 yerel worker kabulü](docs/MORPH-V2-WORKER-ACCEPTANCE.md) tamamlandı. Kalıcı S0, hosted kuyruk, worker yayın/hata/republish ve EAS/DB uzlaştırması doğrulandı. Kullanıcı ikinci cold restart sonrasında S0, yeni republish update kimliği ve embedded/emergency=false değerlerini doğruladı. Eski dirty OTA S0 envanterine bağlanmadı. [Worker kaydı](docs/BUILD-WORKER.md) günceldir; agent entegrasyonu ve Fly.io deployment yok.
+**Mevcut durum (2 Kasım 2026):** Faz 1, [Faz 2 native kabulü](docs/MORPH-V2-ACCEPTANCE.md) ve [Faz 3 yerel worker kabulü](docs/MORPH-V2-WORKER-ACCEPTANCE.md) tamamlandı. Kalıcı S0, hosted kuyruk, worker yayın/hata/republish ve EAS/DB uzlaştırması doğrulandı. Kullanıcı ikinci cold restart sonrasında S0, yeni republish update kimliği ve embedded/emergency=false değerlerini doğruladı. Eski dirty OTA S0 envanterine bağlanmadı. [Worker kaydı](docs/BUILD-WORKER.md) Faz 3 kabulünü anlatır; agent/backend devamı aşağıdadır. Fly.io deployment yok.
 
 Faz 4 hazırlığında [yerel runner credential/filesystem izolasyonu](docs/RUNNER-ISOLATION.md)
 eklendi ve saldırı testleriyle/gerçek S0 export'uyla doğrulandı. Snapshot kodu
@@ -13,6 +13,16 @@ geçti: gerçek Sonnet çağrısından parent S0'a bağlı tam snapshot üretild
 kapalı runner'da typecheck/iOS export doğrulandı. Yeni snapshot
 `49d4cb53-3430-4406-b766-12882d1124fa` yalnızca yerel artifact'tır;
 hosted yazma/yayın/deployment yapılmadı. Eski S0 shell/lock girdileri korunur.
+
+Backend/kalıcılık devamında authenticated request intake/polling, agent job
+consumer, parent koruyan create-only child upload/readback ve ortak enqueue
+kilidi eklendi. [Yerel backend regresyonu](docs/AGENT-BACKEND.md) gerçek izole
+validation/export ile geçti; auth/DB/Storage/EAS fixture'dır. Migration yerel
+PostgreSQL'de doğrulandı; 2 Kasım'da kullanıcı hosted yazmayı açıkça onayladı.
+Migration uygulanıp gerçek DB tipleri üretildi. Authenticated request → gerçek
+Sonnet → izole validation/export → kalıcı geçerli child/polling/readback kabulü
+[geçti](docs/agent-backend-evidence.json). EAS yayını ve deployment yok; mobil
+panel/API bağlantısı ve otomatik publish zinciri sıradadır.
 
 ## 1. Teknoloji Kararları
 
@@ -169,11 +179,12 @@ Snapshot blob'ları Supabase Storage'da: `snapshots/{userId}/{snapshotId}/{path}
 - `packages/shell-api`: `FeatureProps`, storage/http/telemetry adapter sözleşmesi `.d.ts` olarak hazır. Eski S0 props sağlamaz; bu parent yalnızca local state kullanır. Adapter uygulaması yeni immutable shell/lockfile eşleşmesiyle devreye alınmalıdır.
 - `apps/agent-worker`: SDK `0.3.316`, zorunlu auth modu, shell kaynaklarını içermeyen workspace ve scoped `list_dir`/`read_file`/`write_file` araçları eklendi. Built-in araçlar/settings kapalı; traversal, symlink/hardlink ve protected config kontrolleri var. Üç denemelik Sonnet → Sonnet → Opus onarımı yalnızca statik/compiler başarısızlığında işler.
 - `packages/validation`: AST import/runtime deny-list'i, dosya/byte ve protected kaynak sınırı tamamlandı. Bu statik politika JS runtime sandbox'ı değildir; tüm üretilen kaynak yürütümü izole runner'da kalır.
-- Yerel ilk kabul tamamlandı; [kanıt](docs/agent-snapshot-evidence.json). Tam snapshot kaynak/lock/manifest hash'leriyle create-only saklanır ve readback doğrulanır. Hosted snapshot kaydı ve job consumer/backend zinciri henüz bağlanmadı.
+- Yerel ilk kabul tamamlandı; [kanıt](docs/agent-snapshot-evidence.json). Tam snapshot kaynak/lock/manifest hash'leriyle create-only saklanır ve readback doğrulanır. Genel child Storage/DB kodu ve job consumer/backend zinciri eklendi; yerel regresyon geçti. Hosted migration ve gerçek yayınsız backend kabulü 2 Kasım'da açık kullanıcı onayıyla tamamlandı.
 
 ### Faz 5 — Backend API + uçtan uca akış
 
-- `apps/backend-api`: istek intake, `agent-worker` → `build-worker` job zinciri, snapshot/build durumu polling endpoint'i
+- `apps/backend-api`: authenticated intake ve owner-scoped request polling eklendi; worker validation-only child saklamayla terminal olur. Otomatik build/publish enqueue yok. Hosted yayınsız kabul geçti; [sınırlar](docs/AGENT-BACKEND.md).
+- Agent → validation → persistence boyunca request açık tutulur; çakışan intake 409 ile yeniden denemeye bırakılır. İleride publish zinciri eklenirken terminal publication/reconciliation sonuna taşınmalıdır.
 - §4'teki index'e ek olarak agent → build/publish zinciri boyunca sonraki isteği beklet; base snapshot'ı EAS/DB eşlemesinden sabitle, eksik yayın kayıtlarını uzlaştır
 
 ### Faz 6 — Admin CLI
@@ -195,4 +206,4 @@ Bu geçişte snapshot kaynakları, sabit build girdileri ve lockfile yaklaşım�
 
 ## 7. Karar Durumu
 
-MVP kapsamı ve temel teknoloji kararları (pnpm+Turborepo, Supabase, Fly.io Docker worker'ları, MVP'de `eas update`/tek channel, Postgres-tabanlı job kuyruğu, Sonnet+Opus escalation, CLI-only admin) yukarıdaki fazlara işlendi. Faz 2 ve Faz 3 yerel worker kabulü tamamlandı. Faz 4'ün runner izolasyonu ve yayınsız yerel agent snapshot kabulü doğrulandı. Sırada hosted snapshot/backend job zinciri ile yeni shell sürümünde adapter uygulaması var; Fly.io yerleşimi ayrıca doğrulanacaktır.
+MVP kapsamı ve temel teknoloji kararları (pnpm+Turborepo, Supabase, Fly.io Docker worker'ları, MVP'de `eas update`/tek channel, Postgres-tabanlı job kuyruğu, Sonnet+Opus escalation, CLI-only admin) yukarıdaki fazlara işlendi. Faz 2 ve Faz 3 yerel worker kabulü tamamlandı. Faz 4'ün runner izolasyonu ve yayınsız yerel agent snapshot kabulü doğrulandı. Hosted snapshot/backend yayınsız job zinciri 2 Kasım'da tamamlandı. Sırada mobil panel/API bağlantısı, publish zinciri ve yeni shell sürümünde adapter uygulaması var; Fly.io yerleşimi ayrıca doğrulanacaktır.

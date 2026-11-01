@@ -12,8 +12,110 @@ export type Database = {
   __InternalSupabase: {
     PostgrestVersion: "14.18"
   }
+  graphql_public: {
+    Tables: {
+      [_ in never]: never
+    }
+    Views: {
+      [_ in never]: never
+    }
+    Functions: {
+      graphql: {
+        Args: {
+          extensions?: Json
+          operationName?: string
+          query?: string
+          variables?: Json
+        }
+        Returns: Json
+      }
+    }
+    Enums: {
+      [_ in never]: never
+    }
+    CompositeTypes: {
+      [_ in never]: never
+    }
+  }
   public: {
     Tables: {
+      agent_requests: {
+        Row: {
+          base_build_id: string
+          base_snapshot_id: string
+          created_at: string
+          error_code: string | null
+          expected_group_id: string
+          id: string
+          publish_requested: boolean
+          request_text: string
+          result_build_id: string | null
+          result_snapshot_id: string | null
+          status: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          base_build_id: string
+          base_snapshot_id: string
+          created_at?: string
+          error_code?: string | null
+          expected_group_id: string
+          id?: string
+          publish_requested?: boolean
+          request_text: string
+          result_build_id?: string | null
+          result_snapshot_id?: string | null
+          status?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          base_build_id?: string
+          base_snapshot_id?: string
+          created_at?: string
+          error_code?: string | null
+          expected_group_id?: string
+          id?: string
+          publish_requested?: boolean
+          request_text?: string
+          result_build_id?: string | null
+          result_snapshot_id?: string | null
+          status?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "agent_requests_base_build_id_fkey"
+            columns: ["base_build_id"]
+            isOneToOne: false
+            referencedRelation: "builds"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "agent_requests_base_snapshot_id_fkey"
+            columns: ["base_snapshot_id"]
+            isOneToOne: false
+            referencedRelation: "app_snapshots"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "agent_requests_result_build_id_fkey"
+            columns: ["result_build_id"]
+            isOneToOne: false
+            referencedRelation: "builds"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "agent_requests_result_snapshot_id_fkey"
+            columns: ["result_snapshot_id"]
+            isOneToOne: false
+            referencedRelation: "app_snapshots"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       app_snapshots: {
         Row: {
           base_shell_commit: string
@@ -23,6 +125,7 @@ export type Database = {
           parent_snapshot_id: string | null
           request_summary: string | null
           runtime_version: string
+          snapshot_manifest_hash: string | null
           source_manifest_hash: string
           status: string
           user_id: string
@@ -35,6 +138,7 @@ export type Database = {
           parent_snapshot_id?: string | null
           request_summary?: string | null
           runtime_version: string
+          snapshot_manifest_hash?: string | null
           source_manifest_hash: string
           status: string
           user_id: string
@@ -47,6 +151,7 @@ export type Database = {
           parent_snapshot_id?: string | null
           request_summary?: string | null
           runtime_version?: string
+          snapshot_manifest_hash?: string | null
           source_manifest_hash?: string
           status?: string
           user_id?: string
@@ -193,6 +298,38 @@ export type Database = {
         }
         Relationships: []
       }
+      request_events: {
+        Row: {
+          code: string
+          created_at: string
+          id: number
+          request_id: string
+          user_id: string
+        }
+        Insert: {
+          code: string
+          created_at?: string
+          id?: never
+          request_id: string
+          user_id: string
+        }
+        Update: {
+          code?: string
+          created_at?: string
+          id?: never
+          request_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "request_events_request_id_fkey"
+            columns: ["request_id"]
+            isOneToOne: false
+            referencedRelation: "agent_requests"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       user_apps: {
         Row: {
           active_runtime_version: string
@@ -216,9 +353,35 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      append_request_event: {
+        Args: { p_code: string; p_request_id: string }
+        Returns: undefined
+      }
       begin_build_publication: {
         Args: { p_job_id: string; p_plan: Json; p_worker_id: string }
         Returns: undefined
+      }
+      claim_agent_job: {
+        Args: { p_worker_id: string }
+        Returns: {
+          attempt: number
+          available_at: string
+          created_at: string
+          id: string
+          locked_at: string | null
+          locked_by: string | null
+          payload: Json
+          status: string
+          type: string
+          updated_at: string
+          user_id: string
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "jobs"
+          isOneToOne: false
+          isSetofReturn: true
+        }
       }
       claim_build_job: {
         Args: { p_worker_id: string }
@@ -242,6 +405,17 @@ export type Database = {
           isSetofReturn: true
         }
       }
+      enqueue_agent_request: {
+        Args: {
+          p_group_id: string
+          p_platform: string
+          p_publish?: boolean
+          p_request: string
+          p_runtime: string
+          p_user_id: string
+        }
+        Returns: string
+      }
       enqueue_build: {
         Args: {
           p_expected_group_id: string
@@ -252,6 +426,15 @@ export type Database = {
           p_test_render_failure?: boolean
         }
         Returns: string
+      }
+      finish_agent_job: {
+        Args: {
+          p_error_code?: string
+          p_job_id: string
+          p_snapshot_id?: string
+          p_worker_id: string
+        }
+        Returns: undefined
       }
       finish_build_job: {
         Args: {
@@ -394,6 +577,9 @@ export type CompositeTypes<
     : never
 
 export const Constants = {
+  graphql_public: {
+    Enums: {},
+  },
   public: {
     Enums: {},
   },

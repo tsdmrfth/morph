@@ -1,5 +1,8 @@
 # Yerel agent → snapshot akışı
 
+Sonraki backend/kalıcılık kodu ve hosted onay engeli [AGENT-BACKEND.md](AGENT-BACKEND.md)
+içindedir. Aşağıdaki bölüm önceki gerçek SDK yerel kabulünü anlatır.
+
 Node `24.22.2`, pnpm `11.6.0`, Claude Agent SDK `0.3.316`.
 Bu akış snapshot kabulü içindir; kuyruk, hosted snapshot yazma, EAS yayını ve
 Fly.io deployment içermez. Kalıcı S0 DB/Storage'dan yalnızca okunur ve manifest,

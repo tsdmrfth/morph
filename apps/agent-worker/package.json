@@ -7,7 +7,8 @@
   "scripts": {
     "test": "node --test test/*.test.ts",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "test:queue": "node --test test/queue.integration.ts"
   },
   "devDependencies": {
     "@morph/config-eslint": "workspace:*",
@@ -21,6 +22,7 @@
     "@morph/build-worker": "workspace:*",
     "@morph/shell-api": "workspace:*",
     "@morph/validation": "workspace:*",
-    "zod": "4.3.6"
+    "zod": "4.3.6",
+    "@morph/db": "workspace:*"
   }
 }

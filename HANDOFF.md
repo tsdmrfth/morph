@@ -1,5 +1,100 @@
 # Morph — Expo Shell Handoff
 
+## Hosted backend → agent → kalıcı child kabulü geçti — 2 Kasım 2026
+
+Kullanıcı hosted migration ve yayınsız DB/private Storage kabul yazımlarını açıkça
+onayladı; önceki otomatik inceleme engeli çözüldü. `20261101120000_agent_intake.sql`
+bağlı Supabase projesine uygulandı ve DB tipleri gerçek hosted şemadan yeniden
+üretildi. Branch `feat/expo-shell`; HEAD `5be0383`; değişiklikler çalışma ağacında,
+commit/push/PR yok. Node `24.22.2`, pnpm `11.6.0`.
+
+**Gerçek kabul tamamlandı:** S0 sahibine ait geçici authenticated test session'ıyla
+backend handler'a “S0 ekranına sayaç ekle” isteği gönderildi. EAS production head'i
+published build üzerinden S0'a sabitlendi. Gerçek yerel Claude Pro/SDK Sonnet ilk
+denemede local-state sayaç üretti. Scoped araçlar, statik validation, ağ kapalı
+`validateInRunner` typecheck/iOS export, local seal/readSnapshot, create-only
+private Storage upload/readback ve DB child kaydı geçti. Request polling ve job
+`succeeded`. Test session'ı e-posta/parola değişikliği olmadan açıldı ve script'in
+finally'sinde yalnız bu session `local` scope ile kapatıldı; global logout yok.
+
+- Request: `e1fe225f-75b0-40bf-8e6a-46920b48131f`.
+- Agent job: `304a824c-e01c-4b20-8add-932762607242`.
+- Kalıcı child: `b204eba3-9dd9-4cec-888d-885c153e665f`.
+- Parent: `16c06b91-b746-42b2-9643-860699429b83`.
+- Hosted manifest hash: `6fdf291908c180401f7ab64c82a6beba942984d29ebdb1fc03aa959b23b8fd06`.
+- Yerel artifact readSnapshot hash: `3657643fbbbdaaa99df94a4f1f2992615f45718d6db4a1145b8964dedeb6d2c3`.
+
+S0'ın shell commit/runtime/lock girdileri ve blob'ları korunuyor. Adapter yok;
+sayaç React local state kullanıyor. Yeni child aktif sürüm sayılmıyor. Son
+hosted readback parent, manifest, bütün kaynak/lock hash'leri ve terminal request/job
+bağlantısını tekrar doğruladı. Var olan manifest'e `upsert:false` yüklemesi gerçek
+Storage'da 409 aldı ve byte'lar değişmedi. Child için build sayısı sıfır.
+
+Export 2 artifact / 2.333.974 byte; native manifest hash'i S0 ile aynı. Gerçek
+hosted tiplerle 24 lint/typecheck görevi ve 30 unit testi tekrar geçti; önceki
+6 shell ve gerçek yerel PostgreSQL concurrency/queue testi korunuyor.
+Kanıt: [agent-backend-evidence.json](docs/agent-backend-evidence.json).
+Komutlar/sınırlar: [AGENT-BACKEND.md](docs/AGENT-BACKEND.md).
+
+**Telefondan agent akışı henüz test edilemez:** `RequestOverlay` gönderme düğmesi
+hâlâ devre dışı ve API'ye bağlı değil. Backend servisleri public deploy edilmedi;
+otomatik build/publish zinciri eklenmedi ve bu child EAS'e yayınlanmadı. Mevcut
+çalışan EAS group'u `d17fa62c-aaa6-4b71-ad7c-05286052fd95` değişmedi. Sonraki
+kapsam mobil authenticated intake/polling bağlantısı ve yayın zincirinin açık
+request kilidini publication/reconciliation sonuna kadar korumasıdır. Yeni
+immutable shell/lock eşleşmesi sabitlenmeden eski S0 girdileri değiştirilmemeli.
+EAS yayını ve Fly.io deployment bu işin dışında kaldı.
+
+Aşağıdaki bölümler önceki durum kayıtlarıdır; hosted onay engeli artık yoktur.
+
+## Backend intake ve child snapshot kalıcılığı — 1 Kasım 2026
+
+Branch `feat/expo-shell`, başlangıç HEAD `5be0383`. Node `24.22.2`, pnpm
+`11.6.0`. Değişiklikler çalışma ağacında; commit/push/PR yapılmadı.
+
+Backend `POST /requests` ve owner-scoped `GET /requests/:id`, agent job
+consumer, EAS head → published build → parent pinning, kullanıcı/tek channel
+zinciri boyunca backpressure ve genel create-only child saklama kodu eklendi.
+Runner/controller/publisher izolasyonu ve eski S0 shell/runtime/lock girdileri
+korundu; adapter eklenmedi. Consumer `validateInRunner` sonrası child saklar,
+build/publish job üretmez. Aynı içerik farklı parent/request geçmişi taşıyabilir.
+
+Yeni migration `20261101120000_agent_intake.sql`: request tablosu/RLS/RPC'ler,
+manifest hash'i, parent guard ve ortak enqueue kilidi. Upload/readback tamamlanmadan
+DB child yazılmaz. Kısmi prefix orphan kalır; exact retry çatışan byte'ı overwrite
+etmez. Belirsiz DB insert aynı ID/hash readback ile kurtarılır. Belirsiz terminal
+job cevabı otomatik requeue edilmez ve operatör uzlaştırmasını bekler.
+
+**Hosted kabul bekliyor:** Otomatik onay incelemesi bağlı Supabase migration'ını
+ayrı açık kullanıcı onayı eksikliği gerekçesiyle reddetti; güncel kapsam ve yerel
+test kanıtıyla aynı eylemin ikinci incelemesi de reddedildi. Migration uygulanmadı;
+hosted request/job/child/Storage yazılmadı. DB tipleri pending migration'a elle
+senkronize edildi; onaydan sonra yeniden üretilmeli. EAS/Fly.io kapsam dışında.
+
+Yerel doğrulama: 24 lint/typecheck görevi, 30 unit, 6 shell ve ayrı gerçek
+PostgreSQL 17 migration/queue/concurrency testi geçti. Backend handler → consumer
+→ scoped edit replay → statik validation → gerçek ağ kapalı typecheck/iOS export
+→ seal → create-only upload/readback kodu geçti. Auth/DB/Storage/EAS bu son testte
+explicit fixture; yeni Anthropic çağrısı yok. Export 2 artifact / 2.333.576 byte;
+native manifest hash'i S0 ile aynı. Bu sonuç hosted kabul veya OTA kanıtı değildir.
+
+Yerel child: `41b8fa40-d669-4ae9-808c-a88c71173f7d`, parent kalıcı S0
+`16c06b91-b746-42b2-9643-860699429b83`. Artifact `.morph/snapshots/<id>/` altında,
+Git dışında. **Yerel readSnapshot manifest hash'i**
+`b7b319bc3588ebb02def3f196c2db7ba53259ef82b3b49655c85db53fccd2a4e`.
+Storage fixture'ında kompakt serileştirilen manifest'in hash'i ayrıdır; kanıttaki
+`manifestHash` yerel artifact için kullanılmamalı, `localManifestHash` kullanılmalı.
+Başlangıçtaki sayaç artifact'ı da beklenen hash ile readSnapshot üzerinden doğrulandı.
+
+Detay/komutlar: [AGENT-BACKEND.md](docs/AGENT-BACKEND.md).
+Yerel kanıt: [agent-backend-local-evidence.json](docs/agent-backend-local-evidence.json).
+Hosted kabul script'i `scripts/accept-agent-backend.mjs` hazır fakat çalıştırılmadı;
+S0 sahibine ait access token'ı yalnız env'de ister. Açık hosted onayından sonra
+migration → generated types → gerçek authenticated intake/SDK/runner → kalıcı
+child/readback/polling kabulü yapılmalı. EAS yayını ve deployment yapılmamalı.
+
+Aşağıdaki bölümler önceki kabul kayıtlarıdır.
+
 ## Faz 4 — yayınsız agent snapshot kabulü — 1 Kasım 2026
 
 Branch `feat/expo-shell`; başlangıç `d426a55` ve commitlenmemiş runner

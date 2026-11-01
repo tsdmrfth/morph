@@ -23,6 +23,9 @@ importers:
       '@morph/build-worker':
         specifier: workspace:*
         version: link:../build-worker
+      '@morph/db':
+        specifier: workspace:*
+        version: link:../../packages/db
       '@morph/shell-api':
         specifier: workspace:*
         version: link:../../packages/shell-api
@@ -50,6 +53,10 @@ importers:
         version: 5.9.3
 
   apps/backend-api:
+    dependencies:
+      '@morph/build-worker':
+        specifier: workspace:*
+        version: link:../build-worker
     devDependencies:
       '@morph/config-eslint':
         specifier: workspace:*

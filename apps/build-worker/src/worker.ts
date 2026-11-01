@@ -20,9 +20,17 @@ export async function processBuild(client: Client, repo: string, job: Tables<"jo
   const build = result(await client.from("builds").select("*").eq("id", payload.buildId!)
     .eq("user_id", job.user_id).eq("status", "running").single());
   assert(build, "claimed_build_missing");
+  const requestId = (job.payload as { requestId?: string }).requestId;
+  const report = async (code: string) => {
+    if (requestId) {
+      result(await client.rpc("append_request_event", { p_request_id: requestId, p_code: code }));
+      console.log(JSON.stringify({ event: "request_progress", requestId, code }));
+    }
+  };
   let root: string | undefined;
   try {
     const source = build.operation === "republish" ? await sourceBuild(client, build) : undefined;
+    await report("build_export");
     const prepared = source ? undefined : await prepareExport(repo, build,
       await loadSnapshot(client, build.snapshot_id, build.user_id));
     root = prepared?.root ?? await materializeShell(repo, build.shell_commit);
@@ -32,10 +40,16 @@ export async function processBuild(client: Client, repo: string, job: Tables<"jo
     const target = await channel(cwd, build);
     assert(target.group === build.expected_group_id, "eas_head_changed");
     // Historical dirty OTA is only the expected bootstrap head, never assigned a snapshot.
-    const known = result(await client.from("builds").select("id").eq("eas_update_group_id", target.group).maybeSingle());
+    const known = result(await client.from("builds").select("*").eq("eas_update_group_id", target.group).maybeSingle());
     const countResponse = await client.from("builds").select("id", { count: "exact", head: true }).eq("publication_state", "published");
     result(countResponse);
     assert(known || countResponse.count === 0, "unmapped_eas_head");
+    if (prepared && known) {
+      const binarySource = known.source_build_id
+        ? result(await client.from("builds").select("publication_result").eq("id", known.source_build_id).single()) : known;
+      const nativeHash = (binarySource?.publication_result as { nativeManifestHash?: string } | null)?.nativeManifestHash;
+      assert(nativeHash && nativeHash === prepared.nativeManifestHash, "native_binary_required");
+    }
     result(await client.rpc("begin_build_publication", {
       p_job_id: job.id, p_worker_id: workerId,
       p_plan: json({ branch: target.branch, expectedGroup: target.group,
@@ -43,6 +57,7 @@ export async function processBuild(client: Client, repo: string, job: Tables<"jo
         runnerImage: prepared?.runnerImage ?? null,
         sourceBuildId: source?.id ?? null, sourceGroup: source?.eas_update_group_id ?? null }),
     }));
+    await report("eas_publish");
     const update = await publish(cwd, build, target.branch, prepared?.env ?? buildEnv(), source?.eas_update_group_id ?? undefined);
     result(await client.rpc("finish_build_job", {
       p_job_id: job.id, p_worker_id: workerId,

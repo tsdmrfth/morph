@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "started": "2026-11-01T20:48:16.890Z",
+  "completed": "2026-11-01T20:53:09.176Z",
+  "node": "24.22.2",
+  "mode": "local-regression-fixture-services-replayed-approved-model-output",
+  "real": [
+    "backendHandler",
+    "consumeAgentJob",
+    "scoped workspace",
+    "static validation",
+    "validateInRunner",
+    "sealed snapshot",
+    "create-only upload/readback code"
+  ],
+  "fixtures": [
+    "auth",
+    "DB",
+    "private Storage",
+    "EAS head",
+    "agent edit replay"
+  ],
+  "jobId": "88888888-8888-4888-8888-888888888888",
+  "requestId": "77777777-7777-4777-8777-777777777777",
+  "snapshotId": "41b8fa40-d669-4ae9-808c-a88c71173f7d",
+  "parentSnapshotId": "16c06b91-b746-42b2-9643-860699429b83",
+  "manifestHash": "53d70a7baed398e9afcb3783d58ceeec68b60e1cfff01ebd91c170b582863ae8",
+  "validation": {
+    "runnerImage": "sha256:05b2020787413441473f16140d23e5341231a78ccb3384a40679184c4e8c5f9c",
+    "nativeManifestHash": "454608676eeacb577272d204a2a7c8c21564c20a0af27fe1102ec8da90f16766",
+    "artifacts": [
+      {
+        "path": "_expo/static/js/ios/index-5955db63d15104e24e77ced95f3c658f.hbc",
+        "sha256": "db8996c1f9071ecd8f7004c592b1a3854b7255e24ca61fd254ca89e0ec679457",
+        "bytes": 2333434
+      },
+      {
+        "path": "metadata.json",
+        "sha256": "bdcc726f1debda5b7b3029cbf8eb4a410474e9c195ba0418b9322e9c2c82cd45",
+        "bytes": 142
+      }
+    ]
+  },
+  "hostedWrites": false,
+  "newProviderCall": false,
+  "published": false,
+  "deployed": false,
+  "hostedAcceptanceComplete": false,
+  "localArtifact": ".morph/snapshots/41b8fa40-d669-4ae9-808c-a88c71173f7d",
+  "localManifestHash": "b7b319bc3588ebb02def3f196c2db7ba53259ef82b3b49655c85db53fccd2a4e"
+}

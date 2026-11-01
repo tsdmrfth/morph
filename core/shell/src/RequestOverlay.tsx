@@ -1,14 +1,16 @@
 import { useState } from "react";
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { panelStyles } from "./panelStyles";
 import { AuthPanel } from "./AuthPanel";
+import { useAuth } from "./AuthProvider";
+import { RequestPanel } from "./RequestPanel";
 import { UpdatePanel } from "./UpdatePanel";
 
 export function RequestOverlay() {
   const [open, setOpen] = useState(false);
-  const [draft, setDraft] = useState("");
   const insets = useSafeAreaInsets();
+  const auth = useAuth();
   return (
     <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
       <Pressable testID="morph-overlay" accessibilityRole="button" accessibilityLabel="Morph panelini aç"
@@ -26,14 +28,7 @@ export function RequestOverlay() {
                 style={styles.close} onPress={() => setOpen(false)}><Text>Kapat</Text></Pressable>
             </View>
             <Text style={styles.label}>UYGULAMANI ŞEKİLLENDİR</Text>
-            <TextInput accessibilityLabel="Uygulama değişiklik isteği" multiline
-              placeholder="Uygulaman nasıl değişsin?" value={draft} onChangeText={setDraft}
-              style={styles.input} textAlignVertical="top" />
-            <Pressable testID="request-submit" accessibilityRole="button" accessibilityState={{ disabled: true }} disabled
-              style={[panelStyles.button, panelStyles.disabled]}>
-              <Text style={panelStyles.buttonText}>İstek gönder · Yakında</Text>
-            </Pressable>
-            <Text style={panelStyles.notice}>Backend bağlantısı bekleniyor. İstek gönderilmedi; çalışan iş yok.</Text>
+            <RequestPanel key={auth.user?.id ?? "signed-out"} />
             <Text style={styles.label}>OTURUM</Text>
             <AuthPanel />
             <Text style={styles.label}>CİHAZDA ÇALIŞAN SÜRÜM</Text>

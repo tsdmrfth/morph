@@ -1,4 +1,5 @@
 import React from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, create } from 'react-test-renderer';
 import { Text } from 'react-native';
 import { Shell } from '../../../core/shell/src/Shell';
@@ -7,7 +8,11 @@ jest.mock('react-native-safe-area-context', () => {
   const actual = jest.requireActual('react-native-safe-area-context/jest/mock');
   return actual.default;
 });
+jest.mock('@react-native-async-storage/async-storage', () => jest.requireActual('@react-native-async-storage/async-storage/jest/async-storage-mock'));
+
 jest.mock('expo-updates', () => ({
+  updateId: "11111111-1111-4111-8111-111111111111",
+  runtimeVersion: "morph-sdk58-v2",
   isEnabled: false,
   isEmbeddedLaunch: true,
   isEmergencyLaunch: false,
@@ -109,5 +114,50 @@ test('refreshing the same verified identity preserves UserApp state', async () =
   await act(async () => client.emit('TOKEN_REFRESHED', { ...session, access_token: 'refreshed-token' }));
   expect(mounted).toHaveBeenCalledTimes(1);
   expect(unmounted).not.toHaveBeenCalled();
+  await act(async () => tree.unmount());
+});
+
+
+test('authenticated mobile request opts into publishing and displays durable live events', async () => {
+  const storage = AsyncStorage;
+  await storage.clear();
+  const id = '22222222-2222-4222-8222-222222222222';
+  const fetchMock = jest.spyOn(globalThis, 'fetch').mockImplementation(async (url, options) => ({
+    ok: true,
+    json: async () => options.method === 'POST' ? { requestId: id }
+      : String(url).includes('/events') ? { events: [{ id: 1, code: 'tool_write_file', created_at: '2026-11-02T00:00:00Z' }] }
+      : { status: 'succeeded' },
+  }));
+  const client = fakeAuthClient({ access_token: 'fixture-token' });
+  let tree;
+  await act(async () => { tree = create(<Shell authClient={client} UserApp={() => <Text>fixture</Text>} />); });
+  await act(async () => tree.root.findByProps({ testID: 'morph-overlay' }).props.onPress());
+  await act(async () => {
+    tree.root.findByProps({ accessibilityLabel: 'Backend HTTPS adresi' }).props.onChangeText('https://test.example.invalid');
+    tree.root.findByProps({ accessibilityLabel: 'Uygulama değişiklik isteği' }).props.onChangeText('Sayaç ekle');
+  });
+  await act(async () => tree.root.findByProps({ testID: 'request-submit' }).props.onPress());
+  const [, options] = fetchMock.mock.calls[0];
+  expect(options.headers.Authorization).toBe('Bearer fixture-token');
+  expect(JSON.parse(options.body)).toMatchObject({ publish: true, updateId: '11111111-1111-4111-8111-111111111111', request: 'Sayaç ekle' });
+  expect(JSON.stringify(tree.toJSON())).toContain('Kaynak yazılıyor');
+  expect(JSON.stringify(tree.toJSON())).toContain('Tamamlandı. Aşağıdan');
+  await act(async () => tree.unmount());
+  await storage.clear();
+});
+
+test('mobile request rejects a non-HTTPS backend before transmitting a session', async () => {
+  const storage = AsyncStorage;
+  await storage.clear();
+  const fetchMock = jest.spyOn(globalThis, 'fetch').mockImplementation(async () => { throw new Error('unexpected_fetch'); });
+  let tree;
+  await act(async () => { tree = create(<Shell authClient={fakeAuthClient({ access_token: 'fixture-token' })} UserApp={() => <Text>fixture</Text>} />); });
+  await act(async () => tree.root.findByProps({ testID: 'morph-overlay' }).props.onPress());
+  await act(async () => {
+    tree.root.findByProps({ accessibilityLabel: 'Backend HTTPS adresi' }).props.onChangeText('http://test.example.invalid');
+    tree.root.findByProps({ accessibilityLabel: 'Uygulama değişiklik isteği' }).props.onChangeText('Sayaç ekle');
+  });
+  await act(async () => tree.root.findByProps({ testID: 'request-submit' }).props.onPress());
+  expect(fetchMock).not.toHaveBeenCalled();
   await act(async () => tree.unmount());
 });
