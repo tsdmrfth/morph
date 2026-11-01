@@ -81,3 +81,29 @@ node scripts/verify-agent-backend-hosted.mjs --published
 
 İlk komut gerçek model ve yeni EAS yayını oluşturur; ikinci komut mevcut kaydın
 hash/terminal durum readback'ini ve beklenen 409 create-only çakışmasını kontrol eder.
+
+## Panel dokunma düzeltmesi — yayın onayı bekliyor
+
+`4ef132d` native Modal yerine aynı uygulama kökünde açılan panel kullanır.
+Ayrı offline simülatör fixture'ında Kapat, yeniden aç, Çıkış yap ve Gönder
+handler'ına erişim doğrulandı; dokuz shell testi, typecheck/lint geçti.
+Production yayını otomatik onay incelemesince bu build için açık onay eksikliğiyle
+reddedildi; komut başlamadı ve hosted yazım yapılmadı.
+
+Açık yayın onayından sonra mevcut EAS head yeniden doğrulanarak:
+
+```bash
+export PATH=/private/tmp/sprout-node/node_modules/node/bin:$PATH
+node scripts/upgrade-mobile-shell.mjs 4ef132d 225689ac-03b5-4b15-8c57-44eb0dc7713a
+```
+
+Bu komut başarılı published build'e eşlenen mevcut kaynakları korur, yeni shell
+commit'i için ayrı immutable root seed ve production iOS OTA oluşturur. Eski
+snapshot/S0 girdilerini değiştirmez. `docs/mobile-panel-touch-evidence.json`
+create-only başlangıç kaydıdır; kısmi/başarısız çalıştırmadan sonra komutu körlemesine
+tekrarlama. Önce snapshot/build kimlikleriyle readback ve gerekiyorsa uzlaştırma yap.
+Mevcut local consumer atomic claim'i kazanırsa script o build'in sonucunu bekler.
+
+Yayın sonrası donmuş paneli aşmak için uygulamayı tamamen kapatıp aç; ON_LOAD
+kontrolü OTA'yı indirdikten sonra tekrar kapatıp açmak gerekebilir. Yeni update ID,
+Kapat/Gönder/Çıkış dokunmaları ve yeni telefon isteği ayrıca doğrulanmalıdır.

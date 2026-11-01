@@ -1,5 +1,45 @@
 # Morph — Expo Shell Handoff
 
+## Mobil panel dokunma düzeltmesi — 2 Kasım 2026
+
+Kullanıcı güncel OTA'da Morph panelindeki Gönder, Çıkış yap ve Kapat düğmelerinin
+hiç tepki vermediğini bildirdi. Mevcut `01a1991c-8c37-7500-87e5-61983f8432e4`
+iOS update'i simülatörde incelendi; Kapat koordinat dokunması paneli kapatmadı.
+API/HTTPS 401 ile erişilebilir; test sahibine ait yeni request kaydı yoktu.
+Sorun için native Modal kaldırıldı; panel uygulamanın aynı responder kökünde
+absolute View olarak açılıyor. İlk açılıştan sonra mounted kalır; kapanıp açılınca
+draft/polling korunur. Kapalı panel accessibility ağacından saklanır; Android
+geri düğmesi kapatır. Kaynak commit: `4ef132d`, branch `feat/expo-shell`.
+Node `24.22.2`, pnpm `11.6.0`; 9 shell testi, shell/core typecheck ve lint geçti.
+
+Ayrı `com.morph.touchverification` simülatör fixture'ında mevcut native binary
+ve düzeltilmiş bundle kullanıldı; OTA yalnız bu ayrı test kopyasında kapalıdır.
+Production uygulama değiştirilmedi. Offline fixture auth kullanır; Kapat,
+yeniden aç ve Çıkış yap gerçek CUA dokunmalarıyla geçti. Gönder de handler'a
+ulaşıp embedded/release guard mesajını gösterdi; bu fixture HTTP/model/yayın
+kabulü değildir. Kanıt: `docs/mobile-panel-touch-local-evidence.json`.
+
+`upgrade-mobile-shell.mjs <commit> <expected-group>` hazırdır: EAS production
+head'i explicit group ile karşılaştırır, başarılı published build üzerinden
+snapshot'ı çözer; mevcut sayaç kaynaklarını byte-identical tutup yeni shell'e
+ayrı immutable root seed oluşturur. Shell commit değiştiği için eski snapshot'a
+child yazmaz. Eski S0/snapshot/build girdileri değişmez. Dependency lock/package
+ve native manifest eşleşmesi olmadan yayın yok; mevcut izole worker/publisher
+zinciri kullanılır. Belirsizlikte kör yeniden çalıştırma yapılmaz; evidence
+kimliklerinden readback/reconciliation gerekir.
+
+**Yayın yapılmadı.** Otomatik onay incelemesi yeni production OTA için bu build'e
+özel açık kullanıcı onayı bulunmadığı gerekçesiyle komutu çalışmadan reddetti.
+Hosted seed/build/Storage yazımı da olmadı. Kullanıcıya somut düzeltme ve
+production iOS OTA etkisi bildirilip açık yayın onayı istenmelidir. Push/PR yok.
+Onaydan sonra önce EAS head'i tekrar doğrula; beklenen son kayıtlı group hâlâ
+`225689ac-03b5-4b15-8c57-44eb0dc7713a`, snapshot `953c37b9-b4e6-4197-89c5-3481ec90d553`.
+Panelin update düğmesi de etkilendiğinden OTA alımı uygulamayı tamamen kapat/aç
+ile denenmeli (ON_LOAD); gerekiyorsa ikinci cold restart ile indirilen OTA açılır.
+Tam fiziksel cihaz ve telefon kaynaklı istek/yeni OTA kabulü tamamlanmış sayılmaz.
+
+Aşağıdaki bölüm önceki başarılı backend/EAS kabulünün kaydıdır.
+
 ## Mobil canlı log ve EAS uçtan uca kabulü — 2 Kasım 2026
 
 Kullanıcı EAS yayınını, istek sonrası canlı agent loglarını ve değişikliklerin
