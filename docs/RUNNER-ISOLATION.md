@@ -1,8 +1,9 @@
 # Faz 4 hazırlığı — runner izolasyonu
 
 1 Kasım 2026, branch `feat/expo-shell`, başlangıç `d426a55`, Node `24.22.2`.
-Bu değişiklik yerel build runner sınırını kurar. Shell API, Claude Agent SDK,
-scoped agent tool'ları, sayaç snapshot'ı ve Fly.io deployment henüz yoktur.
+Bu kayıt yerel build runner sınırını kuran ilk kabulü anlatır. Sonraki shell API,
+Claude Agent SDK ve scoped tool çalışması [AGENT-WORKER.md](AGENT-WORKER.md)
+içindedir. Fly.io deployment bu kapsamın dışındadır.
 Faz 3 cihaz kabulü [önceki kayıtta](MORPH-V2-WORKER-ACCEPTANCE.md) korunur.
 
 ## Güven sınırı
@@ -56,7 +57,8 @@ kotası bu yerel sürümde yoktur. Fly.io'da controller ile runner'ın fiziksel
 yerleşimi, Docker endpoint erişimi, disk kotası ve hard-kill sonrası sahipsiz
 resource temizliği ayrıca tasarlanmalıdır. Controller hard-kill olduğunda DB'nin
 running/publishing kaydı eski fail-closed davranışıyla kuyruğu durdurur.
-Dependency değişikliği desteği ve mobil runtime deny-list doğrulaması sonraki iştir.
+Dependency değişikliği desteği henüz yoktur. Sonraki agent aşamasında muhafazakâr
+mobil kaynak deny-list'i eklendi; bu kontrol runtime sandbox garantisi değildir.
 
 ## Komutlar
 
@@ -111,6 +113,13 @@ ve [engine security dokümanı](https://docs.docker.com/engine/security/) ile
 kontrol edildi. Artifact yolu kontrolü ayrıca kurulu EAS CLI 27.2.0'ın
 `build/project/publish.js` içindeki `collectAssetsAsync` davranışına dayanır.
 
-Sıradaki iş shell-api `.d.ts` sözleşmesi, ardından yalnızca `user-app/` altında
-çalışabilen agent tool'ları ve SDK auth/self-repair akışıdır. İlk agent kabulü
-“S0 ekranına sayaç ekle” isteğinden geçerli, parent S0'a bağlı snapshot üretmektir.
+## Sonraki agent aşaması
+
+`validateInRunner` publisher kurulumu veya EAS çağrısı yapmadan aynı izole
+install/typecheck/export sınırını kullanır. Typecheck hataları en fazla 8.000
+karakterlik untrusted onarım verisi olarak döner. Error message sabit koddur;
+tanılar worker log'una taşınmaz. Başarı ve hata yolunda container/volume/staging
+temizliği tamamlanmadan sonuç dönülmez. İlk kabulün image/hash kanıtı yukarıdaki
+tarihsel JSON'da korunur; güncel agent kabulü kendi image ID'sini kaydeder.
+
+Agent sözleşmesi, auth sınırı ve snapshot kabulü: [AGENT-WORKER.md](AGENT-WORKER.md).

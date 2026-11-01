@@ -4,7 +4,8 @@
 Docker runner'da export eder; EAS temiz committed publisher'dan çalışır.
 Kurulum ve geçerli güven sınırı için [RUNNER-ISOLATION.md](RUNNER-ISOLATION.md)
 esas alınır. Aşağıdaki Faz 3 kabul kaydı tarihsel kanıttır; yeni izolasyonun
-cihaz/OTA kabulü olarak kullanılmaz. Agent entegrasyonu henüz yoktur.
+cihaz/OTA kabulü olarak kullanılmaz. Sonraki yayınsız yerel agent snapshot kabulü
+[AGENT-WORKER.md](AGENT-WORKER.md) içindedir; hosted agent/build zinciri henüz bağlanmadı.
 
 1 Kasım 2026. Branch `feat/expo-shell`, başlangıç commit’i `9e99d0e`.
 
@@ -111,7 +112,8 @@ Public Supabase env değerleri ve kontrollü render hatası bayrağı build gird
 install/export alt süreçlerine server key veya EXPO_TOKEN env'i aktarılmıyordu;
 bu tek başına filesystem izolasyonu değildi. Faz 4 hazırlığında ayrı Docker
 runner, kapalı ağ ve temiz publisher ayrımı eklendi; güncel sınır ve komutlar
-[RUNNER-ISOLATION.md](RUNNER-ISOLATION.md) içindedir. Agent entegrasyonu henüz yoktur.
+[RUNNER-ISOLATION.md](RUNNER-ISOLATION.md) içindedir. Agent'ın yayınsız doğrulama
+yolu aynı runner sınırını kullanır; [AGENT-WORKER.md](AGENT-WORKER.md).
 
 ## EAS/DB arasındaki kesinti ve rollback
 

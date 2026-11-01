@@ -7,8 +7,12 @@ Bu doküman, [snapshot mimarisindeki](morph-snapshot-mimarisi.md) MVP sözleşme
 Faz 4 hazırlığında [yerel runner credential/filesystem izolasyonu](docs/RUNNER-ISOLATION.md)
 eklendi ve saldırı testleriyle/gerçek S0 export'uyla doğrulandı. Snapshot kodu
 secretsız ve ağ kapalı container'da, EAS ise temiz committed publisher'da çalışır.
-Shell-api ve agent entegrasyonu sıradadır; ilk hedef “S0 ekranına sayaç ekle”
-isteğinden geçerli snapshot üretmektir. Henüz sayaç snapshot'ı üretilmedi.
+Ardından shell-api `.d.ts`, scoped araçlar, Claude Agent SDK auth/self-repair ve
+statik validation eklendi. [Yayınsız yerel agent kabulü](docs/AGENT-WORKER.md)
+geçti: gerçek Sonnet çağrısından parent S0'a bağlı tam snapshot üretildi ve ağ
+kapalı runner'da typecheck/iOS export doğrulandı. Yeni snapshot
+`49d4cb53-3430-4406-b766-12882d1124fa` yalnızca yerel artifact'tır;
+hosted yazma/yayın/deployment yapılmadı. Eski S0 shell/lock girdileri korunur.
 
 ## 1. Teknoloji Kararları
 
@@ -29,11 +33,17 @@ isteğinden geçerli snapshot üretmektir. Henüz sayaç snapshot'ı üretilmedi
 `agent-worker`, auth modunu env'den okur:
 
 ```
-AGENT_AUTH_MODE=subscription   # lokal: Claude Code CLI oturumunu kullanır, ek maliyet yok
+AGENT_AUTH_MODE=subscription   # yalnızca yerel kişisel Claude Code CLI oturumu
 AGENT_AUTH_MODE=api_key        # deploy: ANTHROPIC_API_KEY ile Claude Platform üzerinden pay-as-you-go
 ```
 
 **Kural:** `subscription` modu yalnızca lokalde, sen tek kullanıcıyken kullanılır. Backend deploy edilip gerçek bir istek başka bir kullanıcıdan geldiği an — beta olsa bile — `api_key` moduna geçilir. Bu hem rate limit hem kullanım şartları gereği. Faz 4'te bu soyutlamayı en baştan kur ki geçiş bir satırlık config değişikliği olsun.
+
+Güncel resmî [SDK quickstart/auth](https://code.claude.com/docs/en/agent-sdk/quickstart)
+ürünlerde claude.ai login/rate limit sunmayı ön onaya bağlar. Yerel kişisel CLI
+oturumu genel kullanıcı auth yöntemi değildir; maliyet veya kota garantisi
+verilmez. Auth modunun zorunlu ve yerel kullanımın açık olması kodda denetlenir.
+Uygulanan sınırlar ve resmî SDK referansları [agent kaydında](docs/AGENT-WORKER.md).
 
 ## 3. Monorepo Yapısı
 
@@ -156,9 +166,10 @@ Snapshot blob'ları Supabase Storage'da: `snapshots/{userId}/{snapshotId}/{path}
 - Önkoşul tamamlandı (yerel): runner/publisher credential ve filesystem ayrımı,
   snapshot aşamasında kapalı ağ, artifact yolu doğrulaması ve temiz EAS tooling.
   Kabul ve deployment sınırları: [RUNNER-ISOLATION.md](docs/RUNNER-ISOLATION.md).
-- `packages/shell-api`: `FeatureProps` tipi, storage/http/telemetry adapter sözleşmesi (agent'a `.d.ts` olarak verilir, kaynak kod olarak değil)
-- `apps/agent-worker`: Claude Agent SDK entegrasyonu (§2'deki auth soyutlamasıyla), workspace materialization, scoped tool'lar (`list_dir`/`read_file`/`write_file`, `user-app/` ile sınırlı; shell kaynakları workspace dışında), sistem promptu/kontrat, self-repair loop (2-3 deneme, ardışık başarısızlıkta Opus'a yükselt)
-- `packages/validation`: deny-list statik analiz, dosya sınırı kontrolü — shell dosyaları workspace'te fiziksel olarak hiç bulunmadığı için bu kontrol gerçekte "olması imkânsız" durumları yakalar, ekstra güvenlik katmanıdır
+- `packages/shell-api`: `FeatureProps`, storage/http/telemetry adapter sözleşmesi `.d.ts` olarak hazır. Eski S0 props sağlamaz; bu parent yalnızca local state kullanır. Adapter uygulaması yeni immutable shell/lockfile eşleşmesiyle devreye alınmalıdır.
+- `apps/agent-worker`: SDK `0.3.316`, zorunlu auth modu, shell kaynaklarını içermeyen workspace ve scoped `list_dir`/`read_file`/`write_file` araçları eklendi. Built-in araçlar/settings kapalı; traversal, symlink/hardlink ve protected config kontrolleri var. Üç denemelik Sonnet → Sonnet → Opus onarımı yalnızca statik/compiler başarısızlığında işler.
+- `packages/validation`: AST import/runtime deny-list'i, dosya/byte ve protected kaynak sınırı tamamlandı. Bu statik politika JS runtime sandbox'ı değildir; tüm üretilen kaynak yürütümü izole runner'da kalır.
+- Yerel ilk kabul tamamlandı; [kanıt](docs/agent-snapshot-evidence.json). Tam snapshot kaynak/lock/manifest hash'leriyle create-only saklanır ve readback doğrulanır. Hosted snapshot kaydı ve job consumer/backend zinciri henüz bağlanmadı.
 
 ### Faz 5 — Backend API + uçtan uca akış
 
@@ -184,4 +195,4 @@ Bu geçişte snapshot kaynakları, sabit build girdileri ve lockfile yaklaşım�
 
 ## 7. Karar Durumu
 
-MVP kapsamı ve temel teknoloji kararları (pnpm+Turborepo, Supabase, Fly.io Docker worker'ları, MVP'de `eas update`/tek channel, Postgres-tabanlı job kuyruğu, Sonnet+Opus escalation, CLI-only admin) yukarıdaki fazlara işlendi. Faz 2 ve Faz 3 yerel worker kabulü tamamlandı. Faz 4'ün yerel runner izolasyonu önkoşulu doğrulandı; sırada shell-api sözleşmesi ve scoped agent worker var. Agent entegrasyonu başlatılmadı; Fly.io yerleşimi ayrıca doğrulanacaktır.
+MVP kapsamı ve temel teknoloji kararları (pnpm+Turborepo, Supabase, Fly.io Docker worker'ları, MVP'de `eas update`/tek channel, Postgres-tabanlı job kuyruğu, Sonnet+Opus escalation, CLI-only admin) yukarıdaki fazlara işlendi. Faz 2 ve Faz 3 yerel worker kabulü tamamlandı. Faz 4'ün runner izolasyonu ve yayınsız yerel agent snapshot kabulü doğrulandı. Sırada hosted snapshot/backend job zinciri ile yeni shell sürümünde adapter uygulaması var; Fly.io yerleşimi ayrıca doğrulanacaktır.

@@ -9,6 +9,7 @@
     "worker": "node src/index.ts",
     "test": "node --test test/*.test.ts",
     "test:runner": "node --test test/runner.integration.ts",
+    "test:validation": "node --test test/validation.integration.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint ."
   },

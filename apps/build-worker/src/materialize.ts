@@ -51,7 +51,15 @@ export async function preparePublisher(root: string) {
   });
 }
 
-export async function prepareExport(repo: string, build: BuildRow, snapshot: Snapshot) {
+export class SnapshotValidationError extends Error {
+  readonly diagnostics: string;
+  constructor(diagnostics: string) {
+    super("snapshot_typecheck_failed"); // Worker logs may contain message; never put source data here.
+    this.diagnostics = diagnostics.slice(0, 8000);
+  }
+}
+
+async function prepareRunnerExport(repo: string, build: BuildRow, snapshot: Snapshot) {
   assert(snapshot.row.base_shell_commit === build.shell_commit && snapshot.row.runtime_version === build.runtime_version
     && snapshot.row.dependency_lock_hash === build.dependency_lock_hash, "build_snapshot_mismatch");
   // Source/assets only until dependency and binary compatibility support lands.
@@ -80,20 +88,40 @@ export async function prepareExport(repo: string, build: BuildRow, snapshot: Sna
       console.error(JSON.stringify({ event: "build_stage", buildId: build.id, stage: "isolated_offline_export" }));
       const raw = await runContainer(image, volume, "none", env,
         [{ source: snapshotRoot, target: "/snapshot" }], ["/runner/execute.mjs", "export", build.platform]);
-      exported = decodeExport(JSON.parse(raw), build.platform, build.runtime_version);
+      const result = JSON.parse(raw);
+      if (result?.error === "typecheck_failed" && typeof result.diagnostics === "string") {
+        throw new SnapshotValidationError(result.diagnostics.slice(0, 8000));
+      }
+      exported = decodeExport(result, build.platform, build.runtime_version);
     } finally {
       await docker(["volume", "rm", volume]);
       volumeCreated = false;
     }
-    // Fresh trusted dependency installation; no node_modules/config/source from
-    // the runner crosses back. Only validated, reconstructed artifact bytes do.
-    await preparePublisher(root);
-    const cwd = join(root, "apps/shell");
-    const artifacts = await writeExport(join(cwd, "dist"), exported.files);
-    return { root, cwd, env: buildEnv(env), artifacts, nativeManifestHash: exported.nativeManifestHash, runnerImage: image };
+    return { root, env, exported, runnerImage: image };
   } catch (error) { await rm(root, { recursive: true, force: true }); throw error; }
   finally {
     if (snapshotRoot) await rm(snapshotRoot, { recursive: true, force: true });
     if (volumeCreated) await docker(["volume", "rm", volume]);
   }
+}
+
+/** Validation-only path: no publisher setup, EAS call, or persistent remote state. */
+export async function validateInRunner(repo: string, build: BuildRow, snapshot: Snapshot) {
+  const prepared = await prepareRunnerExport(repo, build, snapshot);
+  try {
+    return { runnerImage: prepared.runnerImage, nativeManifestHash: prepared.exported.nativeManifestHash,
+      artifacts: [...prepared.exported.files].map(([path, bytes]) => ({ path, sha256: sha256(bytes), bytes: bytes.length })) };
+  } finally { await rm(prepared.root, { recursive: true, force: true }); }
+}
+
+export async function prepareExport(repo: string, build: BuildRow, snapshot: Snapshot) {
+  const prepared = await prepareRunnerExport(repo, build, snapshot);
+  const { root, env, exported } = prepared;
+  try {
+    // Fresh trusted tooling: no runner config/source/node_modules crosses back.
+    await preparePublisher(root);
+    const cwd = join(root, "apps/shell");
+    const artifacts = await writeExport(join(cwd, "dist"), exported.files);
+    return { root, cwd, env: buildEnv(env), artifacts, nativeManifestHash: exported.nativeManifestHash, runnerImage: prepared.runnerImage };
+  } catch (error) { await rm(root, { recursive: true, force: true }); throw error; }
 }

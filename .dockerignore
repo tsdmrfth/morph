@@ -10,6 +10,7 @@ apps/shell/ios
 apps/shell/android
 .pnpm-store
 .runner-tmp
+.morph
 supabase/.temp
 supabase/.branches
 *.log

@@ -1,3 +1,82 @@
-// Faz 4'te doldurulacak: deny-list statik analiz + dosya sınırı kontrolü.
-// Bkz. morph-uygulama-plani.md §Faz 4.
-export {};
+import ts from "typescript";
+
+export const MAX_FILE_BYTES = 512 * 1024;
+export const MAX_SOURCE_BYTES = 8 * 1024 * 1024;
+export interface Source { path: string; bytes: Buffer }
+export interface Issue { path: string; code: string }
+export function sourcePath(path: string): boolean {
+  return path.length <= 240 && /^[a-zA-Z0-9_@+./-]+$/.test(path)
+    && path.split("/").every(p => p && p !== "." && p !== ".." && !p.startsWith(".")
+      && !["node_modules", "android", "ios"].includes(p));
+}
+export function editablePath(path: string): boolean {
+  return sourcePath(path) && /^src\/.+\.(tsx?|json)$/.test(path) && !path.endsWith(".d.ts");
+}
+
+/** Conservative source policy, not a JavaScript security sandbox. Execution stays in Docker. */
+export function validateSources(files: Source[], baseline: Source[], shellApi = false): Issue[] {
+  const issues: Issue[] = [];
+  const add = (path: string, code: string) => issues.push({ path, code });
+  const paths = new Set<string>();
+  let total = 0;
+  if (files.length === 0 || files.length > 1000) add("", "file_count_limit");
+  for (const file of files) {
+    total += file.bytes.length;
+    if (!sourcePath(file.path) || paths.has(file.path)) { add(file.path, "invalid_path"); continue; }
+    paths.add(file.path);
+    if (file.bytes.length > MAX_FILE_BYTES) add(file.path, "file_size_limit");
+    const seed = baseline.find(item => item.path === file.path);
+    if (!editablePath(file.path)) {
+      if (!seed || !seed.bytes.equals(file.bytes)) add(file.path, "protected_file_changed");
+      continue;
+    }
+    if (file.path.endsWith(".json")) {
+      try { JSON.parse(file.bytes.toString("utf8")); } catch { add(file.path, "invalid_json"); }
+      continue;
+    }
+    const text = file.bytes.toString("utf8");
+    if (!Buffer.from(text).equals(file.bytes) || text.includes("\0")) add(file.path, "invalid_utf8");
+    if (/@ts-(?:ignore|nocheck)|<reference\s/i.test(text)) add(file.path, "compiler_escape");
+    const ast = ts.createSourceFile(file.path, text, ts.ScriptTarget.Latest, true,
+      file.path.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+    function moduleAllowed(name: string, typeOnly: boolean) {
+      if (["react", "react-native", "react/jsx-runtime"].includes(name)) return true;
+      if (name === "@morph/shell-api") return shellApi && typeOnly;
+      if (!name.startsWith("./") && !name.startsWith("../")) return false;
+      const parts = file.path.split("/").slice(0, -1);
+      for (const part of name.split("/")) {
+        if (part === "..") parts.pop(); else if (part !== ".") parts.push(part);
+        if (parts[0] !== "src") return false;
+      }
+      const resolved = parts.join("/");
+      return [resolved, `${resolved}.ts`, `${resolved}.tsx`, `${resolved}.json`, `${resolved}/index.ts`, `${resolved}/index.tsx`]
+        .some(path => files.some(f => f.path === path));
+    }
+    function visit(node: ts.Node) {
+      if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
+        if (node.moduleSpecifier) {
+          const name = ts.isStringLiteral(node.moduleSpecifier) ? node.moduleSpecifier.text : "";
+          const typeOnly = ts.isImportDeclaration(node) ? !!node.importClause?.isTypeOnly : node.isTypeOnly;
+          if (!moduleAllowed(name, typeOnly)) add(file.path, "import_not_allowed");
+        }
+      }
+      if (ts.isImportEqualsDeclaration(node) || (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword)) {
+        add(file.path, "dynamic_import_not_allowed");
+      }
+      if (ts.isIdentifier(node) && ["eval", "Function", "require", "globalThis", "global", "window", "document",
+        "fetch", "XMLHttpRequest", "WebSocket", "NativeModules", "TurboModuleRegistry", "__DEV__"].includes(node.text)) {
+        add(file.path, "forbidden_runtime_access");
+      }
+      if (ts.isIdentifier(node) && node.text === "process") {
+        const expression = node.parent.parent;
+        if (expression?.getText(ast) !== "process.env.EXPO_PUBLIC_MORPH_TEST_CRASH") add(file.path, "forbidden_process_access");
+      }
+      ts.forEachChild(node, visit);
+    }
+    visit(ast);
+  }
+  if (total > MAX_SOURCE_BYTES) add("", "source_size_limit");
+  for (const file of baseline) if (!paths.has(file.path) && !editablePath(file.path)) add(file.path, "protected_file_missing");
+  if (!paths.has("src/App.tsx")) add("src/App.tsx", "entry_missing");
+  return issues;
+}

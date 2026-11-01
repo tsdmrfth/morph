@@ -1,5 +1,57 @@
 # Morph — Expo Shell Handoff
 
+## Faz 4 — yayınsız agent snapshot kabulü — 1 Kasım 2026
+
+Branch `feat/expo-shell`; başlangıç `d426a55` ve commitlenmemiş runner
+izolasyonu değişiklikleri korundu. Çalışma sırasında HEAD dışarıdan `15ff154`
+(`feat: isolate build runner credentials and filesystem`) commit'ine ilerledi.
+Bu çalışma kullanıcının isteğiyle commitlendi. Push/PR, hosted yazma,
+EAS yayını veya deployment yapılmadı.
+Node `24.22.2`, pnpm `11.6.0`, Claude Agent SDK `0.3.316` kullanıldı.
+
+Shell-api salt okunur `.d.ts` olarak `FeatureProps` ve storage/http/telemetry
+sözleşmelerini içeriyor. Agent workspace'inde yalnızca `user-app/` ve bu tip
+yüzeyi var; shell kaynakları yok. Scoped MCP araçları yalnızca `user-app/src/`
+kaynaklarına yazabilir. Traversal/symlink/hardlink, dosya/byte sınırları ve
+korunan config byte'ları denetlenir. SDK built-in araçları ve settings kapalı;
+kesin tool allowlist'i PreToolUse hook'uyla da uygulanır. Auth env'i filtrelenir;
+macOS CLI keychain erişiminin gerektirdiği `USER` korunur. En fazla üç oturum
+Sonnet → Sonnet → Opus; statik/compiler başarısızlığı sınırlı geri bildirimle
+onarılır. Auth/transport/altyapı hatalarında kör retry yoktur.
+
+**İlk kabul geçti:** Kullanıcı S0 user-app kaynaklarının/tip sözleşmesinin
+Anthropic'e gönderilmesini açıkça onayladı. Gerçek SDK Sonnet ile ilk denemede
+“S0 ekranına sayaç ekle” isteğini üretti; scoped tool'lar, statik validation,
+izole typecheck ve ağ kapalı gerçek iOS export'u geçti. Yerel, tam ve create-only
+snapshot `49d4cb53-3430-4406-b766-12882d1124fa`; parent kalıcı S0
+`16c06b91-b746-42b2-9643-860699429b83` DB/private Storage'dan salt okunur
+indirilip hash'leri doğrulandı. Çıktı `.morph/snapshots/49d4cb53-3430-4406-b766-12882d1124fa/`
+altında kaynak ağacı, lockfile, manifest ve validation kaydıdır. `.morph/` Git
+dışındadır; bu artifact temiz bir clone ile gelmez. Son readback
+manifest/kaynak/lock hash'lerini tekrar doğruladı.
+
+S0'ın shell commit'i `1110a4b59566544c10d3166e9caa54b242b94f8c`, runtime'ı
+`morph-sdk58-v2` ve lock hash'i `328bb540…76e50c` korundu. Yeni root lockfile SDK
+bağımlılıklarını içerir; eski S0 build girdileri hâlâ eski committed blob'lardır.
+Eski shell adapter/props sağlamaz; sayaç React local state kullanır ve shell-api
+import'u bu parent için reddedilir. v1 tipleri eski S0'a çalışma zamanı yeteneği
+eklemez; adapter kullanımı yeni committed shell/lockfile eşleşmesi gerektirir.
+
+Doğrulama: 24 lint/typecheck görevi, 6 shell testi, 6 agent + 5 validation +
+11 worker unit testi, 2 Docker izolasyon testi ve 1 gerçek Docker compiler hata
+testi geçti. Sayaç export'u 2 artifact / 2.333.574 byte; native manifest hash'i
+Faz 3/S0 ile aynı. Runner image `05b202078741…`; validation-only yolunda
+publisher kurulumu/EAS çağrısı yok. Compiler tanıları hata mesajı/log yerine
+ayrı, boyutu sınırlı untrusted veri alanından onarıma gider.
+
+Kayıt: [docs/AGENT-WORKER.md](docs/AGENT-WORKER.md),
+[docs/agent-snapshot-evidence.json](docs/agent-snapshot-evidence.json).
+Yerel snapshot henüz hosted snapshot/build/job kaydı değildir; OTA/cihaz kabulü
+sayılmaz. Sonraki kapsam backend intake → agent → build zinciri ve hosted
+snapshot saklama bağlantısıdır. Adapter'ları açmadan önce yeni shell sürümü
+sabitlenmelidir. Fly.io deployment bu işin dışında kaldı. Aşağıdaki bölümler
+önceki kabul kayıtlarıdır.
+
 ## Faz 4 hazırlığı — yerel runner izolasyonu — 1 Kasım 2026
 
 Branch `feat/expo-shell`, başlangıç `d426a55`; başlangıç ağacı temizdi.

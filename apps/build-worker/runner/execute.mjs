@@ -68,9 +68,19 @@ try {
     await cp("/snapshot", "/work/core/user-app", { recursive: true });
     await rename("/work/user-app-node-modules", "/work/core/user-app/node_modules");
     check(await nativeScan(platform) === baseline, "native_binary_required");
+    let typecheckFailed = false;
     for (const workspace of ["core/user-app", "core/shell", "apps/shell"]) {
-      run(process.execPath, [join(root, workspace, "node_modules/typescript/bin/tsc"), "--noEmit"], join(root, workspace));
+      const checkResult = spawnSync(process.execPath, [join(root, workspace, "node_modules/typescript/bin/tsc"), "--noEmit", "--pretty", "false"],
+        { cwd: join(root, workspace), env: process.env, timeout: 60_000, maxBuffer: 1024 * 1024, stdio: ["ignore", "pipe", "pipe"] });
+      check(!checkResult.error, "typecheck_process_failed");
+      if (checkResult.status !== 0) {
+        // Source-origin diagnostics are untrusted feedback, bounded and never logged by the controller.
+        console.log(JSON.stringify({ error: "typecheck_failed", diagnostics: checkResult.stdout.toString().slice(0, 8000) }));
+        typecheckFailed = true;
+        break;
+      }
     }
+    if (typecheckFailed) process.exit(0);
     const config = JSON.parse(run(process.execPath, [join(cwd, "node_modules/expo/bin/cli"), "config", "--type", "public", "--json"]));
     run(process.execPath, [join(cwd, "node_modules/expo/bin/cli"), "export", "--platform", platform, "--output-dir", "dist", "--clear"]);
     check(sha256(await readFile("/work/pnpm-lock.yaml")) === lockHash, "lock_changed_during_build");
