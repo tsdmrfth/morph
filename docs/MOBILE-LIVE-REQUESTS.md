@@ -144,3 +144,20 @@ kontrol et/uygula, yeni `press-paid-went-soundtrack` URL'sini gir; eski request
 GET'i başarıya dönünce terminal cache kaydedilir. Sonra uygulamayı tamamen kapat/aç
 ile tekrar doğrula. Fiziksel cihaz kabulü bekliyor; yerel 10 test/typecheck/lint ve
 izole gerçek export/yayın/readback geçti.
+
+## Telefondan bağımsız canlı agent izleme
+
+Proje terminalinde Node 24.22.2 PATH'iyle:
+
+```bash
+export PATH=/private/tmp/sprout-node/node_modules/node/bin:$PATH
+node scripts/watch-request.mjs
+```
+
+İzleyici test sahibinin en son isteğini bir kez seçer; owner-scoped güvenli event
+geçmişini gösterip saniyede bir cursor polling ile devam eder. Belirli istek için
+UUID argümanı verilebilir; `--once` yalnız mevcut geçmişi okur. Tamamlanınca çıkar;
+Ctrl+C sadece izleyiciyi durdurur, agent/worker'a dokunmaz. Yerel Supabase CLI
+proje erişimi gerekir. Credential, prompt, kaynak byte'ları ve gizli düşünce
+çıktısı yoktur; model/tool/validation/build/yayın aşamaları gösterilir. Yeni
+request/job/model oturumu oluşturmaz. Telefon tüneline bağlı değildir.
