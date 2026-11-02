@@ -36,7 +36,7 @@ uygulaması yoktur.
 
 ```bash
 export PATH=/private/tmp/sprout-node/node_modules/node/bin:$PATH
-export MORPH_HEAD_SHELL_COMMIT=4ef132d75edc2079ba09759bf0084cb5aed787bd
+export MORPH_HEAD_SHELL_COMMIT=f3f139b07ac533146c8cb42a23845f8695fd446c
 MORPH_ALLOW_PUBLISH=1 pnpm agent-backend serve
 AGENT_AUTH_MODE=subscription pnpm agent-backend poll --local-subscription
 /private/tmp/morph-cloudflared/cloudflared tunnel --url http://127.0.0.1:3000 --no-autoupdate
@@ -127,3 +127,20 @@ Yukarıdaki `press-paid-went-soundtrack` yeni tüneldir. Aktif Merhaba Fatih bui
 son head varsayma. `f3f139b` offline terminal cache/adres düzenleme düzeltmesi
 henüz yayınlanmadı, ayrı açık kullanıcı onayı bekleniyor. Mevcut OTA eski isteğin
 durumunu alamazken URL'yi kilitleyebilir; çıkış/giriş cache'i silmez.
+
+## Request restore OTA — yayınlandı
+
+Kullanıcının açık onayıyla `f3f139b` yayınlandı. Yeni update
+`01a19d6f-396c-7e0d-95e9-918a1ad32bd6`, group `e37950ca-715c-4a42-a972-4e690308644c`,
+build `1f7e6974-28fa-404c-8435-c98eb1afb321`, snapshot `0a664c4d-a5ba-4ff2-9e88-052c76a105eb`.
+Aktif EAS/build mapping'i kaynak Merhaba Fatih snapshot'ına pinlendi; kaynak/lock
+byte'ları ve native manifest hosted readback ile doğrulandı. Eski kayıtlar
+korunur. Kanıt: [mobile-request-restore-evidence.json](mobile-request-restore-evidence.json).
+
+Tamamlanan terminal durum ve loglar artık owner cache'inde saklanır. Eski cache'de
+terminal durum yoksa backend doğrulaması beklenir; bağlantı hatası “Çalışıyor” diye
+gösterilmez. Backend URL pending request sırasında düzenlenebilir. Güncellemeyi
+kontrol et/uygula, yeni `press-paid-went-soundtrack` URL'sini gir; eski request
+GET'i başarıya dönünce terminal cache kaydedilir. Sonra uygulamayı tamamen kapat/aç
+ile tekrar doğrula. Fiziksel cihaz kabulü bekliyor; yerel 10 test/typecheck/lint ve
+izole gerçek export/yayın/readback geçti.

@@ -1,5 +1,47 @@
 # Morph — Expo Shell Handoff
 
+## Request restore düzeltmesi production iOS OTA yayınlandı — 2 Kasım 2026
+
+Kullanıcı `f3f139b` düzeltmesini mevcut Merhaba Fatih kaynakları korunarak
+production iOS OTA yayınlamayı açıkça onayladı. Kaynak commit `f3f139b07ac533146c8cb42a23845f8695fd446c`.
+EAS head → başarılı published build → kaynak snapshot eşlemesi doğrulandı;
+son DB satırı aktif kabul edilmedi. Yeni immutable root seed ayrı oluşturuldu;
+eski snapshot/S0/build girdileri değiştirilmedi.
+
+- Yeni snapshot: `0a664c4d-a5ba-4ff2-9e88-052c76a105eb`.
+- Kaynak snapshot: `f980bd63-5d0c-43c1-ada4-09c7ac17e09e`.
+- Build: `1f7e6974-28fa-404c-8435-c98eb1afb321`.
+- EAS group: `e37950ca-715c-4a42-a972-4e690308644c`.
+- iOS update: `01a19d6f-396c-7e0d-95e9-918a1ad32bd6`.
+- Runtime: `morph-sdk58-v2`; production channel/branch.
+
+İzole locked install → ağ kapalı typecheck/iOS export → temiz publisher → EAS
+zinciri geçti. Hosted readback build/job succeeded ve published mapping'i,
+bütün Merhaba Fatih kaynak/lock byte'larının korunduğunu, yeni manifest hash'ini
+ve önceki native manifest ile eşleşmeyi doğruladı.
+Kanıt: `docs/mobile-request-restore-evidence.json`. Yerel 10 shell testi,
+shell/core typecheck ve lint geçti. Adapter ve native dependency değişikliği yok.
+
+Yeni shell tamamlanan terminal request durumunu/loglarını owner-scoped cache'e
+yazar, yeniden açılışta offline geri yükler. Eski cache'de yalnız requestId varsa
+başarı uydurmaz; backend yokken “Bağlantı bekleniyor…” gösterir ve aynı request'i
+GET ile doğrulamaya devam eder. Backend URL pending request'te düzenlenebilir;
+belirsiz request kilidi ve server enqueue guard korunur. Yeni URL'yi girdikten
+sonra başarılı terminal GET alınmalı; sonraki cold restart yerel terminal cache'i
+yükler. Auth/owner değişiminde panel state ayrıdır.
+
+Telefon için güncel backend:
+`https://press-paid-went-soundtrack.trycloudflare.com` (son HTTPS kontrol 401).
+API/worker/tünel açık bırakıldı; USER ve subscription auth korundu.
+Servislerin EAS head okuması eski trusted shell `4ef132d` üzerinden devam ediyor;
+yeni başlangıç komutları aşağıdaki dokümanda yeni shell'e pinli.
+Telefonda Güncellemeyi kontrol et → yeniden başlat ve uygula; sonra yeni backend
+URL'sini gir. Alternatif iki cold restart ile otomatik OTA alımı kullanılabilir.
+Bu yeni OTA'nın fiziksel cihaz kabulü henüz yapılmadı. CUA simülatör gözlemi
+cgWindowNotFound verdi; cihazda çalıştığı iddia edilmedi. Push/PR/Fly.io yok.
+
+Aşağıdaki kayıtlar önceki durumun tarihçesidir; yayın onayı ve 403 engeli çözüldü.
+
 ## Supabase erişimi düzeldi; mobil recovery OTA onayı bekliyor — 2 Kasım 2026
 
 Kullanıcı CLI'ye yeniden login oldu. Son kontrol sunucu credential'ını başarıyla
