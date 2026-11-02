@@ -1,5 +1,34 @@
 # Morph — Expo Shell Handoff
 
+## Yeniden açılışta request durumunun takılması — 2 Kasım 2026
+
+Kullanıcı “güncelle çalıştı” dedi; yeniden açınca Morph panelinde request
+`299e4822-2fd9-4e40-b3a8-8f74eb70817b`, boş loglar, “Çalışıyor…” ve
+“Bağlantı kesildi” görüyor. Ekran görüntüsündeki çalışan update
+`01a19957-7313-7f17-98b5-c1def85a00ad`; bu kimlik gözlemdir, hosted build/snapshot
+mapping'i henüz okunamadı. Kaynak snapshot'ı bu kimlikten published build ile çöz;
+son DB satırını aktif kabul etme. Kullanıcıya paneli Kapatınca Merhaba Fatih
+uygulamasının görünüp görünmediği soruldu; yanıt henüz bekleniyor.
+
+Yerel kontrol: API port 3000 kapalı ve son Quick Tunnel adresi çözülemiyor.
+Genel Expo/Supabase internet erişimi var. Backend admin key'i yükleyen Supabase
+CLI iki denemede başarısız; güvenli stderr teşhisi gerçek HTTP 403 döndürdü:
+“Your account does not have the necessary privileges to access this endpoint.”
+Anahtarlar loglanmadı. Hosted request/build sonucu okunamadı; servis restart,
+yeni tünel ve yeni OTA yayını yapılmadı. Doğru proje erişimi olan CLI hesabına
+dönülmeden backend restart veya yayın yapılamıyor; izinler otomatik genişletilmez.
+
+Yerel düzeltme: RequestPanel terminal durum/loglarını owner-scoped cache'e yazar,
+OTA/cold restart sonrası ağ yokken terminal sonucu geri yükler. Eski cache'de
+sadece requestId varsa durum bilinmiyor sayılır, bağlantı yokken “Çalışıyor…”
+göstermez. Backend URL pending request sırasında düzenlenebilir; aynı request
+GET ile yeniden doğrulanır. Submit belirsiz durumda kapalı kalır; yeni POST,
+kilit kaldırma veya kör job retry yok. 10 shell testi geçti; tamamlanan gerçek
+fixture isteğini unmount/remount + offline restore ve legacy request URL düzeltme
+ile GET-only recovery doğrulandı. Shell/core typecheck ve lint kontrol edildi.
+Düzeltme henüz EAS'e yayınlanmadı; önce CLI erişimi, sonra yeni aktif EAS/build
+mapping'i doğrulanmalı ve yeni shell düzeltmesinin yayını için açık onay alınmalı.
+
 ## Telefon gönderim hatası: yerel servisler yeniden açıldı — 2 Kasım 2026
 
 Panel fix OTA cihazda çalışıyor (`01a19949-36a3-7bd4-9d8a-382a1318a32a`),

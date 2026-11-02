@@ -161,7 +161,45 @@ test('authenticated mobile request opts into publishing and displays durable liv
   expect(JSON.stringify(tree.toJSON())).toContain('Kaynak yazılıyor');
   expect(JSON.stringify(tree.toJSON())).toContain('Tamamlandı. Aşağıdan');
   await act(async () => tree.unmount());
+  fetchMock.mockClear();
+  fetchMock.mockImplementation(async () => { throw new Error('offline after OTA restart'); });
+  await act(async () => { tree = create(<Shell authClient={client} UserApp={() => <Text>fixture</Text>} />); });
+  await act(async () => tree.root.findByProps({ testID: 'morph-overlay' }).props.onPress());
+  expect(JSON.stringify(tree.toJSON())).toContain('Tamamlandı. Aşağıdan');
+  expect(JSON.stringify(tree.toJSON())).toContain('Kaynak yazılıyor');
+  expect(fetchMock).not.toHaveBeenCalled();
+  await act(async () => tree.root.findByProps({ accessibilityLabel: 'Uygulama değişiklik isteği' }).props.onChangeText('Yeni istek'));
+  expect(tree.root.findByProps({ testID: 'request-submit' }).props.disabled).toBe(false);
+  await act(async () => tree.unmount());
   await storage.clear();
+});
+
+test('an old saved request offline stays unverified and its backend can be corrected without resubmission', async () => {
+  await AsyncStorage.clear();
+  const id = '33333333-3333-4333-8333-333333333333';
+  await AsyncStorage.setItem('morph.request.fixture-user', JSON.stringify({ url: 'https://old.example.invalid', requestId: id }));
+  const fetchMock = jest.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+    if (String(url).startsWith('https://old.')) throw new Error('tunnel stopped');
+    return { ok: true, json: async () => String(url).includes('/events')
+      ? { events: [{ id: 1, code: 'request_succeeded', created_at: '2026-11-02T00:00:00Z' }] }
+      : { status: 'succeeded' } };
+  });
+  let tree;
+  await act(async () => { tree = create(<Shell authClient={fakeAuthClient({ access_token: 'fixture-token' })} UserApp={() => <Text>fixture</Text>} />); });
+  await act(async () => tree.root.findByProps({ testID: 'morph-overlay' }).props.onPress());
+  expect(JSON.stringify(tree.toJSON())).toContain('Bağlantı bekleniyor…');
+  expect(JSON.stringify(tree.toJSON())).not.toContain('Çalışıyor…');
+  expect(tree.root.findByProps({ testID: 'request-submit' }).props.disabled).toBe(true);
+  const backend = tree.root.findByProps({ accessibilityLabel: 'Backend HTTPS adresi' });
+  expect(backend.props.editable).toBe(true);
+  await act(async () => backend.props.onChangeText('https://new.example.invalid'));
+  expect(JSON.stringify(tree.toJSON())).toContain('Tamamlandı. Aşağıdan');
+  expect(fetchMock.mock.calls.every(([, options]) => options.method === 'GET')).toBe(true);
+  expect(JSON.parse(await AsyncStorage.getItem('morph.request.fixture-user'))).toMatchObject({
+    requestId: id, status: 'succeeded', url: 'https://new.example.invalid',
+  });
+  await act(async () => tree.unmount());
+  await AsyncStorage.clear();
 });
 
 test('mobile request rejects a non-HTTPS backend before transmitting a session', async () => {
