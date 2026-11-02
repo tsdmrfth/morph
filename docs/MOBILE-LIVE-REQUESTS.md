@@ -68,7 +68,7 @@ başlat. Cihaz cold restart/etkileşim kabulü kullanıcı tarafından ayrıca d
 
 ## Bu oturumdaki test adresi
 
-`https://encoding-age-retrieve-disposal.trycloudflare.com`
+`https://press-paid-went-soundtrack.trycloudflare.com`
 
 Bu URL, eski tünel 530 döndükten sonra kullanıcının açık onayıyla yeniden
 açıldı. API/consumer yeni trusted shell `4ef132d` ile yeniden başlatıldı.
@@ -78,7 +78,7 @@ başlat. İstek kimliği görünene kadar paneli açık tut. Belirsiz yayın iç
 uzlaştırmasından sonra paneli yeniden açarak son durumu al.
 
 ```bash
-AGENT_AUTH_MODE=subscription MORPH_ACCEPTANCE_API=https://encoding-age-retrieve-disposal.trycloudflare.com node scripts/accept-mobile-publish.mjs --local-owner-session
+AGENT_AUTH_MODE=subscription MORPH_ACCEPTANCE_API=https://press-paid-went-soundtrack.trycloudflare.com node scripts/accept-mobile-publish.mjs --local-owner-session
 node scripts/verify-agent-backend-hosted.mjs --published
 ```
 
@@ -117,3 +117,13 @@ sayaç görünür kaldı. Telefonda tamamen kapat/aç, indirme için uygulamayı
 sonra tekrar tamamen kapat/aç. Fiziksel telefon ve yeni istek/yayın kabulü henüz
 tamamlanmadı. Mevcut API/consumer eski trusted shell ile EAS head okumaya devam
 ediyor; yukarıdaki servis komutları sonraki başlangıç için yeni shell'e pinlidir.
+
+## 2 Kasım akşamı yeniden erişim
+
+CLI yeniden login sonrası 403 kalktı; yerel API/worker yeniden başlatıldı.
+Yukarıdaki `press-paid-went-soundtrack` yeni tüneldir. Aktif Merhaba Fatih build'i
+`2e29284e-3bc1-487a-b2b1-d2ddec183569`, group
+`c298ccd8-1a10-4405-89eb-1e9e322104e9`; eski evidence dosyalarındaki group'ları
+son head varsayma. `f3f139b` offline terminal cache/adres düzenleme düzeltmesi
+henüz yayınlanmadı, ayrı açık kullanıcı onayı bekleniyor. Mevcut OTA eski isteğin
+durumunu alamazken URL'yi kilitleyebilir; çıkış/giriş cache'i silmez.

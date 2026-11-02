@@ -13,15 +13,16 @@ import { eas, selectChannel } from "../apps/build-worker/src/eas.ts";
 import { gitBlob, loadSnapshot } from "../apps/build-worker/src/snapshots.ts";
 import { processBuild } from "../apps/build-worker/src/worker.ts";
 
-const [commit, expectedGroup] = process.argv.slice(2);
-assert(commit && expectedGroup && process.argv.length === 4, "usage:commit_expected-group");
+const [commit, expectedGroup, evidenceFile = "mobile-panel-touch-evidence.json"] = process.argv.slice(2);
+assert(commit && expectedGroup && [4, 5].includes(process.argv.length)
+  && /^[a-z0-9-]+\.json$/.test(evidenceFile), "usage:commit_expected-group_optional-evidence-file");
 uuid(expectedGroup);
 const env = localServerEnv();
 const inventory = prepareS0(commit);
 const { createClient } = createRequire(new URL("../packages/db/package.json", import.meta.url))("@supabase/supabase-js");
 const client = createClient(env.SUPABASE_URL, env.SUPABASE_SECRET_KEY || env.SUPABASE_SERVICE_ROLE_KEY,
   { auth: { persistSession: false, autoRefreshToken: false } });
-const evidencePath = join(root, "docs/mobile-panel-touch-evidence.json");
+const evidencePath = join(root, "docs", evidenceFile);
 const previous = JSON.parse(await readFile(join(root, "docs/mobile-publish-evidence.json"), "utf8"));
 const publisher = await materializeShell(root, inventory.shellCommit);
 try {
@@ -49,7 +50,7 @@ try {
   const evidence = { started: new Date().toISOString(), shellCommit: inventory.shellCommit,
     runtimeVersion: inventory.runtimeVersion, expectedGroup, sourceBuildId: activeBuild.id,
     sourceSnapshotId: source.row.id, snapshotId, sourceManifestHash: manifest.sourceManifestHash,
-    manifestHash: sha256(bytes), nativeTouchFixturePassed: true, published: false, deviceAcceptance: false };
+    manifestHash: sha256(bytes), sourceContentPreserved: true, published: false, deviceAcceptance: false };
   // Save identifiers before any persistent operation; no automatic retry after ambiguity.
   await writeFile(evidencePath, JSON.stringify(evidence, null, 2) + "\n", { flag: "wx" });
   const prefix = `snapshots/${manifest.userId}/${snapshotId}`;
@@ -65,7 +66,7 @@ try {
     base_shell_commit: inventory.shellCommit, runtime_version: inventory.runtimeVersion,
     dependency_lock_hash: inventory.dependencyLockHash, source_manifest_hash: manifest.sourceManifestHash,
     snapshot_manifest_hash: evidence.manifestHash, status: "valid",
-    request_summary: `Shell touch fix; unchanged source from ${source.row.id}` }));
+    request_summary: `Shell upgrade; unchanged source from ${source.row.id}` }));
   await loadSnapshot(client, snapshotId, manifest.userId);
   evidence.buildId = result(await client.rpc("enqueue_build", { p_snapshot_id: snapshotId,
     p_expected_group_id: expectedGroup, p_platform: "ios", p_public_env: {

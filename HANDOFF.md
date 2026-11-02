@@ -1,5 +1,35 @@
 # Morph — Expo Shell Handoff
 
+## Supabase erişimi düzeldi; mobil recovery OTA onayı bekliyor — 2 Kasım 2026
+
+Kullanıcı CLI'ye yeniden login oldu. Son kontrol sunucu credential'ını başarıyla
+yükledi; `299e4822-2fd9-4e40-b3a8-8f74eb70817b` request'i succeeded, child
+`f980bd63-5d0c-43c1-ada4-09c7ac17e09e`, build
+`2e29284e-3bc1-487a-b2b1-d2ddec183569` succeeded/published doğrulandı.
+Group `c298ccd8-1a10-4405-89eb-1e9e322104e9`, iOS update
+`01a19957-7313-7f17-98b5-c1def85a00ad` (ekran görüntüsüyle aynı),
+runtime `morph-sdk58-v2`. Kullanıcı Kapat ile Merhaba Fatih ekranının göründüğünü
+onayladı. Telefon kaynaklı request → gerçek OTA → ekran etkileşimi geçti;
+backend kapalıyken panelin eski request durumunda takılması ayrı açık sorundur.
+
+API/worker `4ef132d75edc2079ba09759bf0084cb5aed787bd` trusted head shell ile
+tekrar başlatıldı, backend_listening ve worker_ready alındı. Subscription auth,
+USER, Node 24.22.2, pnpm 11.6.0 korundu. Yeni geçici HTTPS adresi:
+`https://press-paid-went-soundtrack.trycloudflare.com`.
+Eski `encoding-age-retrieve-disposal` adresi artık çalışmıyor. Mevcut telefondaki
+shell pending request sırasında URL'yi kilitler; çıkış/giriş de owner cache'ini
+sildiği için varsayılmamalı, aynı eski kayıt geri yüklenir.
+
+`f3f139b` offline/restore düzeltmesi hazır ve 10 test/typecheck/lint geçti.
+Kullanıcıya bu commit'i mevcut Merhaba Fatih kaynaklarını koruyarak production
+iOS OTA yayınlama onayı async soruldu; henüz yanıt yok. Açık onay gelmeden yayın
+başlatma. Onaydan sonra EAS head'i yukarıdaki group ile karşılaştırıp kaynakları
+published build/snapshot'tan pinle. Tekrar kullanılabilir operator script'i artık
+optional üçüncü evidence dosya adını kabul eder; eski kanıtı overwrite etmez.
+Örnek: `node scripts/upgrade-mobile-shell.mjs f3f139b c298ccd8-1a10-4405-89eb-1e9e322104e9 mobile-request-restore-evidence.json`.
+Bu komut henüz çalıştırılmadı; yeni hosted seed/build/yayın yok. API/worker/tünel
+telefon testi için açık. Push/PR ve Fly.io deployment yapılmadı.
+
 ## Yeniden açılışta request durumunun takılması — 2 Kasım 2026
 
 Kullanıcı “güncelle çalıştı” dedi; yeniden açınca Morph panelinde request
