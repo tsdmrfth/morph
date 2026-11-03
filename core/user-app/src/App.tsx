@@ -5,13 +5,12 @@ export default function UserApp() {
   if (process.env.EXPO_PUBLIC_MORPH_TEST_CRASH === "1") {
     throw new Error("Morph controlled UserApp render failure");
   }
+
   return (
     <View style={styles.page}>
       <Text style={styles.label}>MORPH / S0</Text>
       <Text style={styles.title}>Bir fikirle başla</Text>
-      <Text style={styles.body}>
-        Burası senin uygulaman. İlk isteğinle birlikte şekillenecek.
-      </Text>
+      <Text style={styles.body}>Burası senin uygulaman. İlk isteğinle birlikte şekillenecek.</Text>
       <Text style={styles.version}>S0 · İlk çalışan kaynak</Text>
     </View>
   );

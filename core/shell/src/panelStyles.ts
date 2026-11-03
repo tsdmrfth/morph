@@ -1,4 +1,5 @@
 import { StyleSheet } from "react-native";
+
 export const panelStyles = StyleSheet.create({
   title: { color: "#203d2c", fontSize: 24, fontWeight: "700" },
   detail: { color: "#516457", fontSize: 12, marginTop: 8 },

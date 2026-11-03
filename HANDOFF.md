@@ -1,5 +1,30 @@
 # Morph — Expo Shell Handoff
 
+## Kod tabanı okunabilirlik düzeni — 3 Kasım 2026 (commit/yayın yok)
+
+Kullanıcı tüm kodlarda sıkışık yazımı, fonksiyonlar ve bloklar arasında boşluk
+olmamasını düzeltmeyi istedi. apps/core/packages/scripts TS/TSX/JS/MJS/CJS
+kaynakları Prettier ile düzenlendi; ortak ESLint Stylistic kuralları fonksiyon,
+interface/type/export, sınıf üyeleri, çok satırlı tanımlar/ifadeler ve kontrol
+blokları arasında boşluk ister. Tüm control body'lerinde süslü parantez,
+1 satırda en çok 1 statement ve ayrı variable declaration uygulanır.
+
+Prettier 3.9.10 root dev dependency; @stylistic/eslint-plugin 5.10.0 ortak
+config dependency olarak sabitlendi. .prettierrc.json ve .prettierignore eklendi;
+root eslint.config.mjs ile scripts de lint kapsamına alındı. `pnpm format`
+Prettier → ESLint fix → Prettier uygular. `pnpm format:check` salt kontrol,
+`pnpm lint:fix` auto-fix'tir. Kod satır uzunluğu100, girinti2, çift tırnak, LF.
+Üretilen packages/db/src/generated-types.ts ve uygulanmış SQL migration'ları
+formatlanmadı. verify-build-worker script'inde kullanılmayan ikinci build ID
+binding'i kaldırıldı; enqueue çağrısı aynen çalışır.
+
+12 lint + 12 typecheck görevi, 46 unit/shell testi ve format:check geçti.
+Node24.22.2/pnpm11.6.0 korundu. Runtime/hosted kayıt/yayın/worker restart
+başlatılmadı. Commit/push yok. Yeni dev tooling sebebiyle package.json ve
+pnpm-lock.yaml değişti; eski S0/snapshot girdileri değiştirilmedi. Gelecekteki
+shell seed/yayın için committed lock ve native manifest karşılaştırması kuralları
+aynen geçerlidir. Kullanıcının açık isteği olmadan commit atma yasağı geçerli.
+
 ## Kalıcı loglama ve worker düzeltmeleri commit kapsamı — 3 Kasım 2026
 
 Kullanıcı mevcut değişiklikleri açıkça commit etmeyi istedi. Kapsam: kalıcı

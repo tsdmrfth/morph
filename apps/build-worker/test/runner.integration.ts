@@ -9,12 +9,16 @@ import { docker, runnerImage, runnerTempRoot, runContainer } from "../src/runner
 
 test("missing runner image fails closed without a host execution fallback", async () => {
   const before = process.env.MORPH_RUNNER_IMAGE;
+
   try {
     process.env.MORPH_RUNNER_IMAGE = `morph-missing-runner:${randomUUID()}`;
     await assert.rejects(runnerImage(), /command_failed:docker/);
   } finally {
-    if (before === undefined) delete process.env.MORPH_RUNNER_IMAGE;
-    else process.env.MORPH_RUNNER_IMAGE = before;
+    if (before === undefined) {
+      delete process.env.MORPH_RUNNER_IMAGE;
+    } else {
+      process.env.MORPH_RUNNER_IMAGE = before;
+    }
   }
 });
 
@@ -24,18 +28,31 @@ test("hostile code cannot see controller env, files, sessions, processes or netw
   const input = join(root, "input");
   const secretFile = join(root, "controller-secret");
   const sentinel = randomUUID();
-  const keys = ["SUPABASE_SECRET_KEY", "SUPABASE_SERVICE_ROLE_KEY", "EXPO_TOKEN", "ANTHROPIC_API_KEY"];
-  const saved = keys.map(key => process.env[key]);
+
+  const keys = [
+    "SUPABASE_SECRET_KEY",
+    "SUPABASE_SERVICE_ROLE_KEY",
+    "EXPO_TOKEN",
+    "ANTHROPIC_API_KEY",
+  ];
+
+  const saved = keys.map((key) => process.env[key]);
   const volume = `morph-work-${randomUUID()}`;
   let created = false;
+
   try {
     await mkdir(input);
     await writeFile(join(input, "readonly"), "original");
     await writeFile(secretFile, sentinel);
-    for (const key of keys) process.env[key] = sentinel;
+
+    for (const key of keys) {
+      process.env[key] = sentinel;
+    }
+
     const image = await runnerImage();
     await docker(["volume", "create", volume]);
     created = true;
+
     const probe = `
       const assert = require('node:assert/strict');
       const fs = require('node:fs');
@@ -61,15 +78,57 @@ test("hostile code cannot see controller env, files, sessions, processes or netw
         console.log(JSON.stringify({ isolated: true }));
       })().catch(() => { console.error('probe_failed'); process.exit(1); });
     `;
-    assert.deepEqual(JSON.parse(await runContainer(image, volume, "none", {}, [{ source: input, target: "/input" }], ["-e", probe])), { isolated: true });
+
+    assert.deepEqual(
+      JSON.parse(
+        await runContainer(
+          image,
+          volume,
+          "none",
+          {},
+          [{ source: input, target: "/input" }],
+          ["-e", probe],
+        ),
+      ),
+      { isolated: true },
+    );
+
     assert.equal(await readFile(secretFile, "utf8"), sentinel);
     assert.equal(await readFile(join(input, "readonly"), "utf8"), "original");
-    await assert.rejects(runContainer(image, volume, "none", {}, [],
-      ["-e", "require('node:child_process').spawn(process.execPath,['-e','setInterval(()=>{},1000)']);setInterval(()=>{},1000)"], 1000), /command_timeout/);
-    assert.equal((await docker(["ps", "--all", "--quiet", "--filter", `volume=${volume}`])).trim(), "");
+
+    await assert.rejects(
+      runContainer(
+        image,
+        volume,
+        "none",
+        {},
+        [],
+        [
+          "-e",
+          "require('node:child_process').spawn(process.execPath,['-e','setInterval(()=>{},1000)']);setInterval(()=>{},1000)",
+        ],
+        1000,
+      ),
+      /command_timeout/,
+    );
+
+    assert.equal(
+      (await docker(["ps", "--all", "--quiet", "--filter", `volume=${volume}`])).trim(),
+      "",
+    );
   } finally {
-    keys.forEach((key, index) => { if (saved[index] === undefined) delete process.env[key]; else process.env[key] = saved[index]; });
-    if (created) await docker(["volume", "rm", volume]);
+    keys.forEach((key, index) => {
+      if (saved[index] === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = saved[index];
+      }
+    });
+
+    if (created) {
+      await docker(["volume", "rm", volume]);
+    }
+
     await rm(root, { recursive: true, force: true });
   }
 });

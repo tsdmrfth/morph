@@ -6,74 +6,180 @@ export interface IntakeOptions {
   allowPublish?: boolean;
   head(platform: string, runtime: string): Promise<{ group: string; branch: string }>;
 }
+
 export function backendHandler({ client, head, allowPublish = false }: IntakeOptions) {
   return async (request: Request): Promise<Response> => {
-    const reply = (data: unknown, status = 200) => Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
+    const reply = (data: unknown, status = 200) =>
+      Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
+
     try {
       const token = request.headers.get("authorization")?.match(/^Bearer (\S+)$/)?.[1];
-      if (!token) return reply({ error: "unauthorized" }, 401);
+
+      if (!token) {
+        return reply({ error: "unauthorized" }, 401);
+      }
+
       const auth = await client.auth.getUser(token);
-      if (auth.error || !auth.data.user) return reply({ error: "unauthorized" }, 401);
+
+      if (auth.error || !auth.data.user) {
+        return reply({ error: "unauthorized" }, 401);
+      }
+
       const userId = auth.data.user.id;
       const path = new URL(request.url).pathname;
+
       if (request.method === "GET" && path === "/head") {
         const query = new URL(request.url).searchParams;
-        const platform = query.get("platform"), runtime = query.get("runtime");
-        assert(platform && ["ios","android"].includes(platform) && runtime && runtime.length <= 100, "invalid_request");
+        const platform = query.get("platform");
+        const runtime = query.get("runtime");
+
+        assert(
+          platform && ["ios", "android"].includes(platform) && runtime && runtime.length <= 100,
+          "invalid_request",
+        );
+
         const current = await head(platform, runtime);
-        const mapped = result(await client.from("builds").select("publication_result").eq("eas_update_group_id", current.group)
-          .eq("user_id", userId).eq("runtime_version", runtime).eq("platform", platform)
-          .eq("status", "succeeded").eq("publication_state", "published").maybeSingle());
+
+        const mapped = result(
+          await client
+            .from("builds")
+            .select("publication_result")
+            .eq("eas_update_group_id", current.group)
+            .eq("user_id", userId)
+            .eq("runtime_version", runtime)
+            .eq("platform", platform)
+            .eq("status", "succeeded")
+            .eq("publication_state", "published")
+            .maybeSingle(),
+        );
+
         const updateId = (mapped?.publication_result as { id?: string } | null)?.id;
         assert(updateId, "unmapped_head");
+
         return reply({ ...current, updateId, runtimeVersion: runtime });
       }
+
       if (request.method === "POST" && path === "/requests") {
         const raw = await request.text();
-        if (Buffer.byteLength(raw) > 12000) return reply({ error: "request_too_large" }, 413);
-        const body = JSON.parse(raw) as Record<string, unknown>;
-        assert(body && typeof body === "object" && !Array.isArray(body)
-          && Object.keys(body).every(key => ["platform","request","runtimeVersion","updateGroupId","updateId","publish"].includes(key))
-          && ((typeof body.updateGroupId === "string") !== (typeof body.updateId === "string"))
-          && (body.publish === undefined || typeof body.publish === "boolean")
-          && typeof body.request === "string" && body.request.trim() && body.request.length <= 4000
-          && typeof body.runtimeVersion === "string" && body.runtimeVersion.length <= 100
-          && ["ios", "android"].includes(body.platform as string), "invalid_request");
-        uuid((body.updateGroupId ?? body.updateId) as string);
-        if (body.publish && !allowPublish) return reply({ error: "publishing_disabled" }, 403);
-        const current = await head(body.platform as string, body.runtimeVersion);
-        if (body.updateId) {
-          const mapped = result(await client.from("builds").select("publication_result").eq("eas_update_group_id", current.group)
-            .eq("user_id", userId).eq("runtime_version", body.runtimeVersion).eq("platform", body.platform as string)
-            .eq("status", "succeeded").eq("publication_state", "published").maybeSingle());
-          if ((mapped?.publication_result as { id?: string } | null)?.id !== body.updateId) return reply({ error: "device_update_required" }, 409);
+
+        if (Buffer.byteLength(raw) > 12000) {
+          return reply({ error: "request_too_large" }, 413);
         }
-        if (body.updateGroupId && current.group !== body.updateGroupId) return reply({ error: "device_update_required" }, 409);
-        const id = result(await client.rpc("enqueue_agent_request", {
-          p_user_id: userId, p_group_id: current.group, p_runtime: body.runtimeVersion,
-          p_platform: body.platform as string, p_request: body.request,
-          ...(body.publish ? { p_publish: true } : {}),
-        }));
+
+        const body = JSON.parse(raw) as Record<string, unknown>;
+
+        assert(
+          body &&
+            typeof body === "object" &&
+            !Array.isArray(body) &&
+            Object.keys(body).every((key) =>
+              [
+                "platform",
+                "request",
+                "runtimeVersion",
+                "updateGroupId",
+                "updateId",
+                "publish",
+              ].includes(key),
+            ) &&
+            (typeof body.updateGroupId === "string") !== (typeof body.updateId === "string") &&
+            (body.publish === undefined || typeof body.publish === "boolean") &&
+            typeof body.request === "string" &&
+            body.request.trim() &&
+            body.request.length <= 4000 &&
+            typeof body.runtimeVersion === "string" &&
+            body.runtimeVersion.length <= 100 &&
+            ["ios", "android"].includes(body.platform as string),
+          "invalid_request",
+        );
+
+        uuid((body.updateGroupId ?? body.updateId) as string);
+
+        if (body.publish && !allowPublish) {
+          return reply({ error: "publishing_disabled" }, 403);
+        }
+
+        const current = await head(body.platform as string, body.runtimeVersion);
+
+        if (body.updateId) {
+          const mapped = result(
+            await client
+              .from("builds")
+              .select("publication_result")
+              .eq("eas_update_group_id", current.group)
+              .eq("user_id", userId)
+              .eq("runtime_version", body.runtimeVersion)
+              .eq("platform", body.platform as string)
+              .eq("status", "succeeded")
+              .eq("publication_state", "published")
+              .maybeSingle(),
+          );
+
+          if ((mapped?.publication_result as { id?: string } | null)?.id !== body.updateId) {
+            return reply({ error: "device_update_required" }, 409);
+          }
+        }
+
+        if (body.updateGroupId && current.group !== body.updateGroupId) {
+          return reply({ error: "device_update_required" }, 409);
+        }
+
+        const id = result(
+          await client.rpc("enqueue_agent_request", {
+            p_user_id: userId,
+            p_group_id: current.group,
+            p_runtime: body.runtimeVersion,
+            p_platform: body.platform as string,
+            p_request: body.request,
+            ...(body.publish ? { p_publish: true } : {}),
+          }),
+        );
+
         return reply({ requestId: id }, 202);
       }
+
       if (request.method === "GET" && /^\/requests\/[a-f0-9-]+\/events$/i.test(path)) {
         const id = uuid(path.split("/")[2]!);
         const after = new URL(request.url).searchParams.get("after") ?? "0";
         assert(/^\d{1,15}$/.test(after), "invalid_request");
-        const events = result(await client.from("request_events").select("id,code,created_at")
-          .eq("request_id", id).eq("user_id", userId).gt("id", Number(after)).order("id").limit(100));
+
+        const events = result(
+          await client
+            .from("request_events")
+            .select("id,code,created_at")
+            .eq("request_id", id)
+            .eq("user_id", userId)
+            .gt("id", Number(after))
+            .order("id")
+            .limit(100),
+        );
+
         return reply({ events });
       }
+
       if (request.method === "GET" && /^\/requests\/[a-f0-9-]+$/i.test(path)) {
         const id = uuid(path.slice("/requests/".length));
-        const row = result(await client.from("agent_requests").select("id,status,result_snapshot_id,result_build_id,error_code,created_at,updated_at")
-          .eq("id", id).eq("user_id", userId).maybeSingle());
+
+        const row = result(
+          await client
+            .from("agent_requests")
+            .select("id,status,result_snapshot_id,result_build_id,error_code,created_at,updated_at")
+            .eq("id", id)
+            .eq("user_id", userId)
+            .maybeSingle(),
+        );
+
         return row ? reply(row) : reply({ error: "not_found" }, 404);
       }
+
       return reply({ error: "not_found" }, 404);
     } catch (error) {
       const code = error instanceof Error ? error.message : "";
-      if (["invalid_request", "invalid_uuid"].includes(code) || error instanceof SyntaxError) return reply({ error: "invalid_request" }, 400);
+
+      if (["invalid_request", "invalid_uuid"].includes(code) || error instanceof SyntaxError) {
+        return reply({ error: "invalid_request" }, 400);
+      }
+
       // RPC details, source text and auth credentials never leave this adapter.
       return reply({ error: "pipeline_unavailable" }, 409);
     }
@@ -83,24 +189,43 @@ export function backendHandler({ client, head, allowPublish = false }: IntakeOpt
 /** Small bounded HTTP adapter. No public listener is started by importing this module. */
 export function backendServer(options: IntakeOptions) {
   const handle = backendHandler(options);
+
   return createServer(async (req, res) => {
     try {
       const chunks: Buffer[] = [];
       let bytes = 0;
+
       for await (const chunk of req) {
         bytes += chunk.length;
-        if (bytes > 12000) { res.writeHead(413).end(); return; }
+
+        if (bytes > 12000) {
+          res.writeHead(413).end();
+
+          return;
+        }
+
         chunks.push(chunk);
       }
+
       const headers = new Headers();
-      if (req.headers.authorization) headers.set("authorization", req.headers.authorization);
+
+      if (req.headers.authorization) {
+        headers.set("authorization", req.headers.authorization);
+      }
+
       const method = req.method ?? "GET";
+
       const request = new Request(new URL(req.url ?? "/", "http://localhost"), {
-        method, headers, ...(method === "POST" ? { body: Buffer.concat(chunks).toString() } : {}),
+        method,
+        headers,
+        ...(method === "POST" ? { body: Buffer.concat(chunks).toString() } : {}),
       });
+
       const response = await handle(request);
       res.writeHead(response.status, Object.fromEntries(response.headers));
       res.end(await response.text());
-    } catch { res.writeHead(500).end(); }
+    } catch {
+      res.writeHead(500).end();
+    }
   });
 }

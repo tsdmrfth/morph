@@ -3,6 +3,7 @@ import type { ExpoConfig } from "expo/config";
 // Public project identity, never an EXPO_PUBLIC token or service-role key.
 const projectId = "700796af-417d-4d13-8ee2-f34cfe4f825c";
 const owner = "tsdmrfth";
+
 const config: ExpoConfig = {
   name: "Morph",
   slug: "morph-shell",
@@ -24,4 +25,5 @@ const config: ExpoConfig = {
   },
   extra: { eas: { projectId } },
 };
+
 export default config;

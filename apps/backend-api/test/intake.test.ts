@@ -2,33 +2,79 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { backendHandler } from "../src/index.ts";
 import type { Client } from "../../build-worker/src/common.ts";
+
 const group = "11111111-1111-4111-8111-111111111111";
-const body = { request: "S0 ekranına sayaç ekle", runtimeVersion: "v2", platform: "ios", updateGroupId: group };
+
+const body = {
+  request: "S0 ekranına sayaç ekle",
+  runtimeVersion: "v2",
+  platform: "ios",
+  updateGroupId: group,
+};
+
 function fixture(allowPublish = false) {
   let mapped: unknown = null;
   const calls: unknown[] = [];
+
   const fake = {
-    auth: { getUser: async (token: string) => ({ data: { user: token === "valid" ? { id: "owner" } : null }, error: null }) },
-    rpc: async (...args: unknown[]) => { calls.push(args); return { data: group, error: null }; },
+    auth: {
+      getUser: async (token: string) => ({
+        data: { user: token === "valid" ? { id: "owner" } : null },
+        error: null,
+      }),
+    },
+    rpc: async (...args: unknown[]) => {
+      calls.push(args);
+
+      return { data: group, error: null };
+    },
     from: () => {
       const query = {
         select: () => query,
-        eq: (key: string, value: string) => { calls.push([key, value]); return query; },
-        gt: (key: string, value: number) => { calls.push([key, value]); return query; },
+        eq: (key: string, value: string) => {
+          calls.push([key, value]);
+
+          return query;
+        },
+        gt: (key: string, value: number) => {
+          calls.push([key, value]);
+
+          return query;
+        },
         order: () => query,
         limit: async () => ({ data: [], error: null }),
         maybeSingle: async () => ({ data: mapped, error: null }),
       };
+
       return query;
     },
   };
+
   let current = group;
-  return { calls, setMapped: (id: string) => { mapped = { publication_result: { id } }; }, setHead: (id: string) => { current = id; },
-    handler: backendHandler({ client: fake as unknown as Client, allowPublish, head: async () => ({ group: current, branch: "production" }) }) };
+
+  return {
+    calls,
+    setMapped: (id: string) => {
+      mapped = { publication_result: { id } };
+    },
+    setHead: (id: string) => {
+      current = id;
+    },
+    handler: backendHandler({
+      client: fake as unknown as Client,
+      allowPublish,
+      head: async () => ({ group: current, branch: "production" }),
+    }),
+  };
 }
-const req = (data: unknown = body, token = "valid") => new Request("http://localhost/requests", {
-  method: "POST", headers: { Authorization: `Bearer ${token}` }, body: JSON.stringify(data),
-});
+
+const req = (data: unknown = body, token = "valid") =>
+  new Request("http://localhost/requests", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+    body: JSON.stringify(data),
+  });
+
 test("intake authenticates, pins EAS group and never trusts a user/base snapshot supplied in JSON", async () => {
   const f = fixture();
   assert.equal((await f.handler(req(body, "invalid"))).status, 401);
@@ -36,9 +82,21 @@ test("intake authenticates, pins EAS group and never trusts a user/base snapshot
   assert.equal((await f.handler(req({ ...body, userId: "other" }))).status, 400);
   assert.equal((await f.handler(req({ ...body, baseSnapshotId: group }))).status, 400);
   assert.equal((await f.handler(req())).status, 202);
-  assert.deepEqual(f.calls, [["enqueue_agent_request", { p_user_id: "owner", p_group_id: group,
-    p_runtime: "v2", p_platform: "ios", p_request: body.request }]]);
+
+  assert.deepEqual(f.calls, [
+    [
+      "enqueue_agent_request",
+      {
+        p_user_id: "owner",
+        p_group_id: group,
+        p_runtime: "v2",
+        p_platform: "ios",
+        p_request: body.request,
+      },
+    ],
+  ]);
 });
+
 test("stale device and malformed/oversize requests cannot enqueue", async () => {
   const f = fixture();
   f.setHead("22222222-2222-4222-8222-222222222222");
@@ -47,11 +105,22 @@ test("stale device and malformed/oversize requests cannot enqueue", async () => 
   assert.equal((await f.handler(req({ ...body, request: "x".repeat(12001) }))).status, 413);
   assert.equal(f.calls.length, 0);
 });
+
 test("polling scopes by authenticated owner and hides another user's request", async () => {
   const f = fixture();
-  const response = await f.handler(new Request(`http://localhost/requests/${group}`, { headers: { Authorization: "Bearer valid" } }));
+
+  const response = await f.handler(
+    new Request(`http://localhost/requests/${group}`, {
+      headers: { Authorization: "Bearer valid" },
+    }),
+  );
+
   assert.equal(response.status, 404);
-  assert.deepEqual(f.calls, [["id", group], ["user_id", "owner"]]);
+
+  assert.deepEqual(f.calls, [
+    ["id", group],
+    ["user_id", "owner"],
+  ]);
 });
 
 test("publish is opt-in on the server and update IDs resolve only against the authenticated published mapping", async () => {
@@ -62,18 +131,32 @@ test("publish is opt-in on the server and update IDs resolve only against the au
   const { updateGroupId, ...mobile } = body;
   f.setMapped(updateGroupId);
   assert.equal((await f.handler(req({ ...mobile, updateId: group, publish: true }))).status, 202);
-  assert.ok(f.calls.some(value => Array.isArray(value) && value[0] === "user_id" && value[1] === "owner"));
+
+  assert.ok(
+    f.calls.some((value) => Array.isArray(value) && value[0] === "user_id" && value[1] === "owner"),
+  );
+
   const rpc = f.calls.at(-1) as [string, { p_publish: boolean }];
   assert.equal(rpc[1].p_publish, true);
   f.setMapped("different-device-update");
   assert.equal((await f.handler(req({ ...mobile, updateId: group, publish: true }))).status, 409);
 });
+
 test("live event cursor is owner scoped and rejects malformed cursors", async () => {
   const f = fixture();
-  const request = (after: string) => new Request(`http://localhost/requests/${group}/events?after=${after}`, {
-    headers: { Authorization: "Bearer valid" },
-  });
+
+  const request = (after: string) =>
+    new Request(`http://localhost/requests/${group}/events?after=${after}`, {
+      headers: { Authorization: "Bearer valid" },
+    });
+
   assert.equal((await f.handler(request("1"))).status, 200);
-  assert.deepEqual(f.calls, [["request_id", group], ["user_id", "owner"], ["id", 1]]);
+
+  assert.deepEqual(f.calls, [
+    ["request_id", group],
+    ["user_id", "owner"],
+    ["id", 1],
+  ]);
+
   assert.equal((await f.handler(request("bad"))).status, 400);
 });
