@@ -1,6 +1,7 @@
 import { validateSources, type Source } from "@morph/validation";
 import { Workspace } from "./workspace.ts";
 import { sealSnapshot, verifyParent, type ParentSnapshot } from "./snapshot.ts";
+import { trace, traceSpan } from "../../build-worker/src/trace.ts";
 
 export interface Attempt { attempt: number; model: string; outcome: string }
 export interface AgentTask {
@@ -20,13 +21,17 @@ export async function generateSnapshot(task: AgentTask) {
   try {
     for (let index = 0; index < 3; index++) {
       const model = index < 2 ? "sonnet" : "opus";
+      trace("agent_attempt_started", { model, attempt: index + 1 });
       // Fresh SDK session each time. Validation feedback is bounded data.
       const prompt = JSON.stringify({ request: task.request, attempt: index + 1, validationFeedback: feedback });
       await task.report?.(`agent_${model}`);
-      await task.edit(workspace, model, prompt, task.report); // Auth/transport/budget errors fail; no blind costly retry.
+      await traceSpan("agent_edit", { model, attempt: index + 1 }, () => task.edit(workspace, model, prompt, task.report));
       const files = await workspace.collect(); // New detached bytes; SDK is closed before validation.
       await task.report?.("static_check");
       const issues = validateSources(files, task.parent.files);
+      trace("static_validation_result", { files: files.length, issues: issues.length,
+        outcome: issues.length ? "failed" : "passed" });
+      for (const issue of issues.slice(0, 30)) trace("static_validation_issue", { code: issue.code, path: `user-app/${issue.path}` });
       if (issues.length) {
         await task.report?.("repair_static");
         feedback = JSON.stringify(issues.slice(0, 30)).slice(0, 8000);
@@ -34,7 +39,7 @@ export async function generateSnapshot(task: AgentTask) {
         continue;
       }
       let validation;
-      try { await task.report?.("runner_validation"); validation = await task.validate(files); } catch (error) {
+      try { await task.report?.("runner_validation"); validation = await traceSpan("validation", {}, () => task.validate(files)); } catch (error) {
         // The validator reports only controlled codes/isolated compiler diagnostics.
         if (!(error instanceof RepairableValidationError)) throw error;
         await task.report?.("repair_compiler");
@@ -43,7 +48,9 @@ export async function generateSnapshot(task: AgentTask) {
         continue;
       }
       attempts.push({ attempt: index + 1, model, outcome: "passed" });
-      const sealed = await sealSnapshot(task.outputRoot, task.parent, files, task.request, { ...validation, attempts });
+      const sealed = await traceSpan("seal_snapshot", {}, () =>
+        sealSnapshot(task.outputRoot, task.parent, files, task.request, { ...validation, attempts }));
+      trace("agent_attempt_completed", { model, attempt: index + 1, snapshotId: sealed.manifest.snapshotId });
       return { ...sealed, attempts, validation };
     }
     throw new Error("agent_repair_exhausted");

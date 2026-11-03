@@ -144,3 +144,26 @@ kontrol et/uygula, yeni `press-paid-went-soundtrack` URL'sini gir; eski request
 GET'i başarıya dönünce terminal cache kaydedilir. Sonra uygulamayı tamamen kapat/aç
 ile tekrar doğrula. Fiziksel cihaz kabulü bekliyor; yerel 10 test/typecheck/lint ve
 izole gerçek export/yayın/readback geçti.
+
+## Kalıcı ayrıntılı çalışma kayıtları
+
+Yerel worker artık `.morph/logs/<request-id>.jsonl` dosyasına fsync'li JSONL
+kaydeder. Request'e ait agent ve build/publish adımları aynı dosyada birleşir;
+her kayıtta runId/pid/sequence, zaman, span ve request/job/build kimlikleri bulunur.
+Model denemeleri, SDK mesaj türleri/usage, tool sonuçları/süreleri/dosya hash'leri,
+runner ve komut exit/diagnostic kodları, snapshot/yayın ve güvenli hata zinciri
+kalıcıdır. Başlangıç/worker olayları `.morph/logs/worker.jsonl`, request'siz
+build'ler `build-<build-id>.jsonl` içindedir.
+
+```bash
+tail -F .morph/logs/REQUEST_UUID.jsonl
+```
+
+REQUEST_UUID yerine panelde görünen gerçek istek kimliğini koy. Dosya yeni istek
+worker'a geçtiğinde oluşur; eski başarısız isteğin kaybolmuş ayrıntıları geriye
+dönük üretilemez. Bu komut yalnız dosyayı izler; Ctrl+C agent'ı durdurmaz.
+Observer script'i yoktur. Loglar Git dışındadır; yeni dosyalar 0600, klasör 0700.
+Prompt, source byte'ları, tool argümanı/çıktısı, provider metni, env/credential ve
+gizli düşünce loglanmaz. Tanınmayan hata mesajları ham basılmaz. Mevcut mobil
+kısa event paneli ayrı şekilde çalışmaya devam eder. Worker log yazamazsa iş
+sessizce devam etmez; kalan running claim operatörce kontrol edilmelidir.

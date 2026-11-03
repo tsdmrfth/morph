@@ -1,6 +1,7 @@
 {
   "extends": "@morph/config-typescript/node.json",
   "compilerOptions": {
+    "rootDir": "../..",
     "allowImportingTsExtensions": true,
     "outDir": "dist"
   },

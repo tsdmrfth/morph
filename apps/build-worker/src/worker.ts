@@ -5,6 +5,7 @@ import { assert, buildEnv, json, result, type Client } from "./common.ts";
 import { channel, eas, messageFor, publish, selectUpdate } from "./eas.ts";
 import { loadSnapshot } from "./snapshots.ts";
 import { materializeShell, prepareExport, preparePublisher, type BuildRow } from "./materialize.ts";
+import { trace, traceSpan, withTrace } from "./trace.ts";
 
 async function sourceBuild(client: Client, build: BuildRow) {
   assert(build.source_build_id, "missing_republish_source");
@@ -16,12 +17,18 @@ async function sourceBuild(client: Client, build: BuildRow) {
   return source;
 }
 export async function processBuild(client: Client, repo: string, job: Tables<"jobs">, workerId: string) {
+  const payload = job.payload as { requestId?: string; buildId?: string };
+  return withTrace({ requestId: payload.requestId, buildId: payload.buildId, jobId: job.id, workerId }, () =>
+    traceSpan("build_job", {}, () => processBuildInner(client, repo, job, workerId)));
+}
+async function processBuildInner(client: Client, repo: string, job: Tables<"jobs">, workerId: string) {
   const payload = job.payload as { buildId?: string };
   const build = result(await client.from("builds").select("*").eq("id", payload.buildId!)
     .eq("user_id", job.user_id).eq("status", "running").single());
   assert(build, "claimed_build_missing");
   const requestId = (job.payload as { requestId?: string }).requestId;
   const report = async (code: string) => {
+    trace("build_progress", { code });
     if (requestId) {
       result(await client.rpc("append_request_event", { p_request_id: requestId, p_code: code }));
       console.log(JSON.stringify({ event: "request_progress", requestId, code }));
@@ -58,14 +65,16 @@ export async function processBuild(client: Client, repo: string, job: Tables<"jo
         sourceBuildId: source?.id ?? null, sourceGroup: source?.eas_update_group_id ?? null }),
     }));
     await report("eas_publish");
-    const update = await publish(cwd, build, target.branch, prepared?.env ?? buildEnv(), source?.eas_update_group_id ?? undefined);
-    result(await client.rpc("finish_build_job", {
+    const update = await traceSpan("eas_publish", {}, () => publish(cwd, build, target.branch,
+      prepared?.env ?? buildEnv(), source?.eas_update_group_id ?? undefined));
+    await traceSpan("finish_build_job", {}, async () => result(await client.rpc("finish_build_job", {
       p_job_id: job.id, p_worker_id: workerId,
       p_result: json({ ...update, artifacts: prepared?.artifacts ?? null,
         nativeManifestHash: prepared?.nativeManifestHash ?? null,
         runnerImage: prepared?.runnerImage ?? null,
         sourceBuildId: source?.id ?? null, sourceGroup: source?.eas_update_group_id ?? null }),
-    }));
+    })));
+    trace("build_published", { snapshotId: build.snapshot_id, updateId: update.id, group: update.group });
     return update;
   } catch (error) {
     const code = error instanceof Error ? error.message : "unknown_build_failure";

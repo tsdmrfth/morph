@@ -5,6 +5,7 @@ import type { Tables } from "@morph/db";
 import { assert, buildEnv, publicEnv, run, sha256 } from "./common.ts";
 import { gitBlob, validateFiles, writeSources, type loadSnapshot } from "./snapshots.ts";
 import { decodeExport, docker, runnerImage, runnerTempRoot, runContainer, writeExport } from "./runner.ts";
+import { trace, traceSpan } from "./trace.ts";
 
 type Snapshot = Awaited<ReturnType<typeof loadSnapshot>>;
 export type BuildRow = Tables<"builds">;
@@ -69,30 +70,35 @@ async function prepareRunnerExport(repo: string, build: BuildRow, snapshot: Snap
     && sha256(gitBlob(repo, build.shell_commit, "pnpm-lock.yaml")) === build.dependency_lock_hash, "native_binary_required");
   validateFiles(snapshot.files);
   assert(sha256(snapshot.lock) === build.dependency_lock_hash, "lock_hash_mismatch");
-  const image = await runnerImage(); // Mandatory, fail closed before source execution.
-  const root = await materializeShell(repo, build.shell_commit);
+  const image = await traceSpan("runner_image_inspection", {}, () => runnerImage());
+  const root = await traceSpan("shell_materialization", {}, () => materializeShell(repo, build.shell_commit));
   let snapshotRoot: string | undefined;
   const volume = `morph-work-${randomUUID()}`;
   let volumeCreated = false;
   try {
-    snapshotRoot = await mkdtemp(join(await runnerTempRoot(repo), "morph-runner-source-"));
-    await writeSources(snapshotRoot, snapshot.files);
+    const sourceRoot = await mkdtemp(join(await runnerTempRoot(repo), "morph-runner-source-"));
+    snapshotRoot = sourceRoot;
+    await writeSources(sourceRoot, snapshot.files);
     const env = publicEnv(build.public_env);
     env.EXPO_PUBLIC_MORPH_TEST_CRASH = build.test_render_failure ? "1" : "0";
-    await docker(["volume", "create", volume]);
+    await traceSpan("runner_volume_creation", {}, () => docker(["volume", "create", volume]));
     volumeCreated = true;
     let exported;
     try {
       console.error(JSON.stringify({ event: "build_stage", buildId: build.id, stage: "isolated_locked_install" }));
-      await runContainer(image, volume, "bridge", {}, [{ source: root, target: "/input" }], ["/runner/execute.mjs", "install", build.platform]);
+      await traceSpan("runner_install", {}, () => runContainer(image, volume, "bridge", {},
+        [{ source: root, target: "/input" }], ["/runner/execute.mjs", "install", build.platform]));
       console.error(JSON.stringify({ event: "build_stage", buildId: build.id, stage: "isolated_offline_export" }));
-      const raw = await runContainer(image, volume, "none", env,
-        [{ source: snapshotRoot, target: "/snapshot" }], ["/runner/execute.mjs", "export", build.platform]);
+      const raw = await traceSpan("runner_export", {}, () => runContainer(image, volume, "none", env,
+        [{ source: sourceRoot, target: "/snapshot" }], ["/runner/execute.mjs", "export", build.platform]));
       const result = JSON.parse(raw);
       if (result?.error === "typecheck_failed" && typeof result.diagnostics === "string") {
+        trace("compiler_diagnostics", { diagnostics: [...new Set(result.diagnostics.match(/\bTS\d{3,6}\b/g) ?? [])], outcome: "failed" });
         throw new SnapshotValidationError(result.diagnostics.slice(0, 8000));
       }
       exported = decodeExport(result, build.platform, build.runtime_version);
+      trace("runner_artifacts", { files: exported.files.size,
+        bytes: [...exported.files.values()].reduce((total, bytes) => total + bytes.length, 0) });
     } finally {
       await docker(["volume", "rm", volume]);
       volumeCreated = false;
@@ -119,7 +125,7 @@ export async function prepareExport(repo: string, build: BuildRow, snapshot: Sna
   const { root, env, exported } = prepared;
   try {
     // Fresh trusted tooling: no runner config/source/node_modules crosses back.
-    await preparePublisher(root);
+    await traceSpan("publisher_install", {}, () => preparePublisher(root));
     const cwd = join(root, "apps/shell");
     const artifacts = await writeExport(join(cwd, "dist"), exported.files);
     return { root, cwd, env: buildEnv(env), artifacts, nativeManifestHash: exported.nativeManifestHash, runnerImage: prepared.runnerImage };

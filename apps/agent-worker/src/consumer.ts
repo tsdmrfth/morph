@@ -6,6 +6,7 @@ import { loadSnapshot, storeChild } from "../../build-worker/src/snapshots.ts";
 import { validateInRunner, SnapshotValidationError } from "../../build-worker/src/materialize.ts";
 import { generateSnapshot, RepairableValidationError, type AgentTask } from "./workflow.ts";
 import { hash, inventory, readSnapshot } from "./snapshot.ts";
+import { trace, traceSpan, safeErrorChain, withTrace } from "../../build-worker/src/trace.ts";
 
 export interface ConsumerOptions {
   repo: string; outputRoot: string;
@@ -20,10 +21,15 @@ export async function consumeAgentJob(client: Client, workerId: string, options:
   return processAgentJob(client, job, workerId, options);
 }
 export async function processAgentJob(client: Client, job: Tables<"jobs">, workerId: string, options: ConsumerOptions) {
+  return withTrace({ requestId: (job.payload as { requestId: string }).requestId, jobId: job.id, workerId }, () =>
+    traceSpan("agent_job", {}, () => processAgentJobInner(client, job, workerId, options)));
+}
+async function processAgentJobInner(client: Client, job: Tables<"jobs">, workerId: string, options: ConsumerOptions) {
   // A lost completion response must leave the claim blocked, never rewrite success to failure.
   let completionStarted = false;
   const requestId = (job.payload as { requestId: string }).requestId;
   const report = async (code: string) => {
+    trace("request_progress", { code });
     result(await client.rpc("append_request_event", { p_request_id: requestId, p_code: code }));
     console.log(JSON.stringify({ event: "request_progress", requestId, code }));
   };
@@ -37,7 +43,8 @@ export async function processAgentJob(client: Client, job: Tables<"jobs">, worke
       && build.eas_update_group_id === request.expected_group_id && !build.test_render_failure, "agent_base_mismatch");
     const head = await options.head(build.platform, build.runtime_version);
     assert(head.group === request.expected_group_id, "eas_head_changed");
-    const stored = await loadSnapshot(client, request.base_snapshot_id, job.user_id);
+    const stored = await traceSpan("load_base_snapshot", { snapshotId: request.base_snapshot_id }, () =>
+      loadSnapshot(client, request.base_snapshot_id, job.user_id));
     const parent = { ...stored.manifest, files: stored.files, lock: stored.lock };
     const generated = await generateSnapshot({
       parent, report, request: request.request_text, outputRoot: options.outputRoot,
@@ -46,12 +53,12 @@ export async function processAgentJob(client: Client, job: Tables<"jobs">, worke
         const sourceFiles = inventory(files);
         const sourceManifestHash = hash(JSON.stringify(sourceFiles));
         try {
-          return await validateInRunner(options.repo, { ...build, id: job.id,
+          return await traceSpan("runner_validation", { files: files.length }, () => validateInRunner(options.repo, { ...build, id: job.id,
             test_render_failure: false, public_env: options.publicEnv }, {
             ...stored, row: { ...stored.row, source_manifest_hash: sourceManifestHash },
             manifest: { ...stored.manifest, sourceFiles, sourceManifestHash },
             files: files.map(file => ({ ...file, sha256: hash(file.bytes) })),
-          });
+          }));
         } catch (error) {
           if (error instanceof SnapshotValidationError) throw new RepairableValidationError(error.diagnostics);
           throw error;
@@ -60,13 +67,16 @@ export async function processAgentJob(client: Client, job: Tables<"jobs">, worke
     });
     assert((await options.head(build.platform, build.runtime_version)).group === request.expected_group_id, "eas_head_changed");
     const verified = await readSnapshot(generated.root, generated.manifestHash);
-    const child = await storeChild(client, { ...verified, validation: generated.validation });
+    const child = await traceSpan("store_child_snapshot", { snapshotId: verified.manifest.snapshotId }, () =>
+      storeChild(client, { ...verified, validation: generated.validation }));
     await report("snapshot_stored");
     completionStarted = true;
-    result(await client.rpc("finish_agent_job", { p_job_id: job.id, p_worker_id: workerId, p_snapshot_id: child.row.id }));
+    await traceSpan("finish_agent_job", { snapshotId: child.row.id }, async () => result(await client.rpc("finish_agent_job",
+      { p_job_id: job.id, p_worker_id: workerId, p_snapshot_id: child.row.id })));
     return { jobId: job.id, requestId, snapshotId: child.row.id, parentSnapshotId: request.base_snapshot_id,
       manifestHash: child.row.snapshot_manifest_hash, localManifestHash: generated.manifestHash, attempts: generated.attempts, validation: generated.validation };
   } catch (error) {
+    trace("agent_job_failed", { errors: safeErrorChain(error) });
     if (!completionStarted) result(await client.rpc("finish_agent_job", {
       p_job_id: job.id, p_worker_id: workerId, p_error_code: "agent_pipeline_failed",
     }));

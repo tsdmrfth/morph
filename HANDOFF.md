@@ -1,5 +1,94 @@
 # Morph — Expo Shell Handoff
 
+## Kalıcı loglama ve worker düzeltmeleri commit kapsamı — 3 Kasım 2026
+
+Kullanıcı mevcut değişiklikleri açıkça commit etmeyi istedi. Kapsam: kalıcı
+request/agent/build JSONL logları ve testleri, ardışık isteklerde publicEnv
+mutasyonunun giderilmesi, graceful worker shutdown ve TypeScript 6 ile
+source-level paket importlarını kapsayan agent-worker/backend-api rootDir
+ayarları. Çalışma ağacındaki SDK maxBudgetUsd kaldırılması da dahildir;
+maxTurns=16 ve 180 saniye oturum süresi sınırı korunur. Aşağıdaki “commit yok”
+kayıtları önceki çalışma aşamalarını anlatır. Push/PR veya yeni yayın yapılmadı.
+Ortak trace modülü hâlâ build-worker içindedir; @morph/logger'a taşıma bu kapsama
+eklenmedi.
+
+## Ardışık isteklerde invalid_public_env kök nedeni ve düzeltmesi — 3 Kasım 2026
+
+Kullanıcı son başarısız işin loglarını incelemeyi istedi. Kalıcı loglar kesin
+hata kodunu gösterdi: request `58b11c52-3dd4-410a-981f-2325d51361b1`, Sonnet
+başarılı ve statik kontrol geçti; runner_validation `invalid_public_env` ile
+kapandı. Önceki request `7ec8773a-23ce-4b3b-877a-4be1964f8179` aynı worker'da
+başarılı yayınlanmıştı (build `b46dcfa4-49fe-4576-b706-f493e6a5f087`, update
+`01a19e09-5884-7191-b9e0-8a74c1e11268`).
+
+Kök neden: common.ts publicEnv doğruladığı nesneyi aynı referansla döndürüyordu.
+materialize.ts runner overlay'i EXPO_PUBLIC_MORPH_TEST_CRASH alanını ekleyince
+consumer.options.publicEnv kalıcı olarak üçüncü alanla kirleniyordu. Sonraki
+validation aynı iki-alan allowlist'inden invalid_public_env alıyordu. Önce bir
+başarılı iş, ardından sürekli başarısızlık deseni bununla açıklanıyor; önceki
+loglanmamış hataların birebir nedeni ayrıca doğrulanmış sayılmıyor.
+
+Düzeltme: publicEnv artık doğrulanmış nesnenin ayrı kopyasını döndürür; allowlist
+gevşetilmedi. Frozen shared config ile üç ardışık overlay/validation regresyon
+testi eklendi. 15 build + 11 agent testi, iki paketin typecheck'i ve build lint
+geçti. Yeni OTA/native değişikliği gerekmez, yalnız controller worker değişir.
+Commit/push/yayın yapılmadı; kullanıcının sormadan commit atma yasağı geçerli.
+
+Hosted activeJobs=[] kontrolünden sonra PID39233 SIGTERM aldı. Kalıcı logda
+worker_stop_requested ve worker_stopped doğrulandı. Yeni worker yeni kodla
+başlatıldı; Node24.22.2/pnpm11.6.0/USER/subscription korunuyor; trusted shell
+f3f139b. Yeni worker_ready doğrulandı: `agent-1f057f57-4c92-4cb6-93d1-67e2d84c8ed5`. Eski failed iş reset/requeue
+edilmedi, yeni model/request/yayın tetiklenmedi. Kullanıcı hazır worker'a yeni
+bir telefon isteği gönderebilir. API/tünel yeniden başlatılmadı.
+
+## Kalıcı çalışma logları — 2 Kasım 2026 (commit/yayın yok)
+
+Kullanıcı açıkça “Bana sormadan commit atma” dedi. Sonraki izleyici kaldırma
+commit'i ayrıca istendi ve `e00a93a` oluşturuldu. Bundan sonraki bu loglama
+çalışması çalışma ağacındadır; commit/push/OTA yapılmadı. İzleyici script'i
+tekrar eklenmedi.
+
+Başarısız istek `30c538bf-b6f5-4e6a-9ab5-a7346d1d2333`, job
+`79af4aa9-1bbb-4c3a-9666-799f94c15de9`: runner_validation'dan bir saniye sonra
+`agent_pipeline_failed` oldu, child/build oluşmadı. Base snapshot
+`08255b59-4651-4723-8517-8d8fbd051165`, base published build
+`c558ee3e-6c35-4f5c-bf96-a827fd040ca0`. Geçici generated kaynaklar temizlenmiş,
+alt hata önceki worker tarafından atılmış; kesin geçmiş neden çıkarılamıyor.
+Mevcut Docker/image, aynı base package/lock, shell materialization, public env
+ve geçici volume preflight'ı geçti. Geçmiş hata için uydurma neden veya log yok.
+
+Kullanıcı tam çalışma/agent loglarının saklanmasını istedi. Yeni server-only
+`apps/build-worker/src/trace.ts`: request/job/build/worker correlation,
+runId/pid/sequence, ISO zaman, nested span süreleri, fsync'li append-only JSONL.
+`.morph/logs/<request-id>.jsonl`; request'siz build için
+`.morph/logs/build-<build-id>.jsonl`, başlangıç/worker için `worker.jsonl`.
+Dosyalar 0600; yeni log klasörü 0700. Symlink/hardlink hedefleri reddedilir;
+log yazım hatası sessizce atılmaz. .morph Git dışındadır; runner/agent log
+dizinine erişmez. Yeni bağımlılık/native/runtime/dependency-lock değişikliği yok.
+
+Agent deneme/model/SDK mesaj türü ve sonuç metrikleri, token/turn/cost,
+tool allow/deny, tool başlangıç/sonuç/süre, güvenli dosya yolu/byte/hash,
+statik kontrol/onarma, runner image/install/export, command çıkış/sinyal/süre,
+stderr byte sayısı ve TS/PNPM tanı kodları, snapshot, publication ve terminal
+hata zinciri kaydedilir. Prompt/source/provider metni, tool argümanları/çıktıları,
+credential/env ve gizli düşünce saklanmaz. Sabit hata kodları allowlist ile
+korunur; tanınmayan harici hatalar unclassified_error olur. Telefonun mevcut
+kısa request_events akışı korunur; yeni kayıtlar yerel operator loglarıdır.
+
+11 agent + 14 build unit testi, iki paketin typecheck/lint ve script syntax
+kontrolü geçti. Gerçek başarısız subprocess ile exit/TS kodu kaydı ve ham
+stderr redaction, cause zinciri, dosya kalıcılığı/izinleri ve unsafe hedef test
+edildi. SDK deny hook'u ve operational validation failure trace'i de doğrulandı.
+
+Aktif/queued job olmadığı hosted query ile doğrulandı; eski idle worker PID
+11094 durduruldu. Yeni worker yeni log koduyla başladı:
+`agent-f0a2238c-bb9b-4b04-933e-7a629d3284a6` (USER/subscription korunur,
+Node24.22.2/pnpm11.6.0; trusted head shell f3f139b). Gerçek worker_ready ve
+fsync'li worker.jsonl başlangıç/command logları doğrulandı. API/tünel
+başlatılmadı/durdurulmadı. Yeni request/model/yayın veya eski failed job retry
+yapılmadı. Sonraki telefon isteği yeni kalıcı loglara yazılacak. Ctrl+C/SIGTERM
+artık devam eden worker cycle'ı bitirdikten sonra poll'u kapatır.
+
 ## Request restore düzeltmesi production iOS OTA yayınlandı — 2 Kasım 2026
 
 Kullanıcı `f3f139b` düzeltmesini mevcut Merhaba Fatih kaynakları korunarak

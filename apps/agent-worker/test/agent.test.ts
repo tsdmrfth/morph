@@ -8,6 +8,7 @@ import { agentAuth, agentEnv } from "../src/auth.ts";
 import { claudeOptions, TOOL_NAMES } from "../src/claude.ts";
 import { generateSnapshot, RepairableValidationError } from "../src/workflow.ts";
 import { hash, inventory, readSnapshot } from "../src/snapshot.ts";
+import { withTrace } from "../../build-worker/src/trace.ts";
 
 const files = [
   { path: "package.json", bytes: Buffer.from("{}") },
@@ -76,8 +77,12 @@ test("SDK exposes only scoped MCP tools, no settings, sessions or permission byp
     assert.equal(options.persistSession, false);
     assert.equal(options.permissionMode, "dontAsk");
     const hook = options.hooks!.PreToolUse![0]!.hooks[0]!;
-    const result = await hook({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: {}, tool_use_id: "id", session_id: "id", transcript_path: "", cwd: ws.root }, undefined, { signal: new AbortController().signal });
+    const records: Record<string, unknown>[] = [];
+    const result = await withTrace({}, () => hook({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: "SECRET_COMMAND" }, tool_use_id: "id", session_id: "id", transcript_path: "", cwd: ws.root }, undefined, { signal: new AbortController().signal }), record => records.push(record));
     assert.equal((result as { hookSpecificOutput: { permissionDecision: string } }).hookSpecificOutput.permissionDecision, "deny");
+    assert.equal(records[0]!.event, "tool_permission");
+    assert.equal(records[0]!.outcome, "deny");
+    assert.doesNotMatch(JSON.stringify(records), /SECRET_COMMAND/);
   } finally { await ws.dispose(); }
 });
 test("self-repair escalates after two failures and seals a complete child only after runner success", async () => {
@@ -115,9 +120,13 @@ test("exhausted repairs and operational validator failures never produce a valid
     }), /repair_exhausted/);
     assert.equal(calls, 3);
     calls = 0;
-    await assert.rejects(generateSnapshot({ parent, contract, request: "x", outputRoot: out,
-      edit: async () => { calls++; }, validate: async () => { throw new Error("docker unavailable"); },
-    }), /docker unavailable/);
+    const records: Record<string, unknown>[] = [];
+    await assert.rejects(withTrace({}, () => generateSnapshot({ parent, contract, request: "x", outputRoot: out,
+      edit: async () => { calls++; }, validate: async () => { throw new Error("command_failed:docker:1"); },
+    }), record => records.push(record)), /command_failed:docker:1/);
     assert.equal(calls, 1);
+    assert.equal(records.find(record => record.event === "agent_attempt_started")!.model, "sonnet");
+    assert.deepEqual(records.find(record => record.event === "stage_failed" && record.stage === "validation")!.errors,
+      ["command_failed:docker:1"]);
   } finally { await rm(out, { recursive: true, force: true }); }
 });

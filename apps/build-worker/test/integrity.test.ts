@@ -35,6 +35,17 @@ test("public env rejects server credentials and build subprocesses do not inheri
   }
 });
 const id = "11111111-1111-4111-8111-111111111111";
+test("consecutive validations keep runner overlays out of shared public configuration", () => {
+  const shared = Object.freeze({ EXPO_PUBLIC_SUPABASE_URL: "https://test.supabase.co",
+    EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_x" });
+  for (const fixture of ["0", "1", "0"]) {
+    const runner = publicEnv(shared);
+    runner.EXPO_PUBLIC_MORPH_TEST_CRASH = fixture;
+    assert.equal(runner.EXPO_PUBLIC_MORPH_TEST_CRASH, fixture);
+    assert.equal(Object.keys(shared).length, 2);
+    assert.equal(publicEnv(shared).EXPO_PUBLIC_MORPH_TEST_CRASH, undefined);
+  }
+});
 const build = { id, platform: "ios", runtime_version: "morph-sdk58-v2" } as BuildRow;
 test("EAS result requires the exact build identity, runtime, branch and platform", () => {
   const update = { id, group: id, branch: "actual-branch", platform: "ios", runtimeVersion: build.runtime_version, message: `morph-build:${id}` };

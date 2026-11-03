@@ -6,10 +6,13 @@ import { assert, buildEnv, json, publicEnv, result, run, serviceClient, uuid } f
 import { storeS0, loadSnapshot, type Inventory } from "./snapshots.ts";
 import { materializeShell, prepareExport, preparePublisher } from "./materialize.ts";
 import { poll, reconcile } from "./worker.ts";
+import { configureWorkLogs, trace } from "./trace.ts";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 const repo = resolve(process.env.MORPH_REPO || root);
 const [command, ...args] = process.argv.slice(2);
+configureWorkLogs(resolve(repo, ".morph/logs"));
+trace("build_worker_starting", { operation: command });
 assert(process.versions.node === "24.22.2", "node_24.22.2_required");
 const client = serviceClient();
 
