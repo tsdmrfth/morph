@@ -24,18 +24,18 @@ export class UserAppBoundary extends Component<Props, { failed: boolean }> {
     return (
       <View style={styles.page} testID="user-app-fallback">
         <Text accessibilityRole="header" style={styles.title}>
-          Uygulama açılamadı
+          Unable to open the app
         </Text>
         <Text style={styles.body}>
-          Uygulama ekranında bir hata oluştu. Morph panelini kullanabilirsin. Geri dönüş işlemi
-          yönetici tarafından EAS üzerinden yapılır.
+          Something went wrong in your app. You can still use the Morph panel. An administrator can
+          restore a previous version through EAS.
         </Text>
         <Pressable
           accessibilityRole="button"
           style={styles.button}
           onPress={() => this.setState({ failed: false })}
         >
-          <Text style={styles.buttonText}>Tekrar dene</Text>
+          <Text style={styles.buttonText}>Try again</Text>
         </Pressable>
       </View>
     );

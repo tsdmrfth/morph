@@ -1,38 +1,70 @@
-import { useCallback, useEffect, useRef, useState, type ComponentRef } from "react";
-import { Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  Keyboard,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StatusBar,
+  StyleSheet,
+  Text,
+  TextInput,
+  useWindowDimensions,
+  View,
+} from "react-native";
+import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import { AuthPanel } from "./AuthPanel";
+import { UpdatePanel } from "./UpdatePanel";
+import { VersionHistory } from "./VersionHistory";
+import { MorphMark } from "./MorphMark";
+import { RequestStatus } from "./RequestStatus";
 import * as Updates from "expo-updates";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useAuth } from "./AuthProvider";
-import { panelStyles as styles } from "./panelStyles";
 
 const labels: Record<string, string> = {
-  request_queued: "İstek kuyruğa alındı",
-  request_running: "Agent başladı",
-  agent_sonnet: "Sonnet çalışıyor",
-  agent_opus: "Opus ile onarılıyor",
-  tool_list_dir: "Dosyalar listeleniyor",
-  tool_read_file: "Kaynak okunuyor",
-  tool_write_file: "Kaynak yazılıyor",
-  static_check: "Kaynak kontrolleri",
-  repair_static: "Kaynak hatası onarılıyor",
-  repair_compiler: "Derleme hatası onarılıyor",
-  runner_validation: "İzole typecheck ve export",
-  snapshot_stored: "Snapshot kaydedildi",
-  request_publishing: "Yayın kuyruğunda",
-  build_export: "Yayın hazırlanıyor",
-  eas_publish: "EAS'e yayınlanıyor",
-  request_succeeded: "Tamamlandı",
-  request_failed: "İş başarısız",
-  request_reconcile_required: "Yayın sonucu kontrol edilmeli",
+  request_queued: "Request queued",
+  request_running: "Reviewing your idea…",
+  agent_sonnet: "Planning your changes…",
+  agent_opus: "Adding the finishing touches…",
+  tool_list_dir: "Reviewing your app…",
+  tool_read_file: "Reviewing your app…",
+  tool_write_file: "Updating your app…",
+  static_check: "Checking your changes…",
+  repair_static: "Adding the finishing touches…",
+  repair_compiler: "Adding the finishing touches…",
+  runner_validation: "Running final checks…",
+  snapshot_stored: "Changes saved",
+  request_publishing: "Queued for publishing",
+  build_export: "Preparing to publish",
+  eas_publish: "Publishing your update…",
+  request_succeeded: "Completed",
+  request_failed: "Request failed",
+  request_reconcile_required: "The publication result needs verification",
 };
 
 type Event = { id: number; code: string; created_at: string };
 
 const terminal = ["succeeded", "failed", "reconcile_required"];
 
-export function RequestPanel() {
+export function RequestPanel({
+  open,
+  onCollapse,
+  settingsOpen,
+  onOpenSettings,
+  onCloseSettings,
+}: {
+  open: boolean;
+  onCollapse: () => void;
+  settingsOpen: boolean;
+  onOpenSettings: () => void;
+  onCloseSettings: () => void;
+}) {
   const auth = useAuth();
+  const { width } = useWindowDimensions();
   const owner = auth.user?.id;
+  const [tab, setTab] = useState<"general" | "versions">("general");
   const [url, setUrl] = useState("");
   const [draft, setDraft] = useState("");
   const [requestId, setRequestId] = useState<string | null>(null);
@@ -41,7 +73,6 @@ export function RequestPanel() {
   const [message, setMessage] = useState("");
   const [sending, setSending] = useState(false);
   const [connectionError, setConnectionError] = useState(false);
-  const logView = useRef<ComponentRef<typeof ScrollView>>(null);
   const cursor = useRef(0);
   const generation = useRef(0);
 
@@ -201,9 +232,7 @@ export function RequestPanel() {
         if (!cancelled) {
           setConnectionError(true);
 
-          setMessage(
-            "Backend'e ulaşılamıyor; isteğin durumu doğrulanamıyor. HTTPS adresini kontrol et. Bağlanınca loglar yeniden alınacak.",
-          );
+          setMessage("Waiting for a connection…");
         }
       }
 
@@ -224,6 +253,7 @@ export function RequestPanel() {
   }, [requestId, owner, call, status]);
 
   async function submit() {
+    Keyboard.dismiss();
     const current = generation.current;
     setSending(true);
     setMessage("");
@@ -259,8 +289,10 @@ export function RequestPanel() {
       if (current === generation.current) {
         setMessage(
           error instanceof Error && error.message === "device_update_required"
-            ? "Önce aşağıdan güncellemeyi indir ve yeniden başlat."
-            : "İstek gönderilemedi. HTTPS adresini, oturumunu ve çalışan işi kontrol et.",
+            ? "Download the update in Settings and restart."
+            : error instanceof Error && error.message === "release_required"
+              ? "Use a release build to send requests."
+              : "Unable to send your request. Check your connection and account in Settings.",
         );
       }
     } finally {
@@ -273,98 +305,286 @@ export function RequestPanel() {
   const busy = sending || Boolean(requestId && !terminal.includes(status));
   const disabled = auth.status !== "signedIn" || busy || !draft.trim() || !url.trim();
 
+  const latest = events.at(-1);
+
+  const statusText =
+    message ||
+    (sending
+      ? "Sending your request…"
+      : requestId
+        ? status === "succeeded"
+          ? "Ready. Apply the update in Settings."
+          : status === "failed"
+            ? "Unable to complete the changes. You can try again."
+            : status === "reconcile_required"
+              ? "The publication result needs verification."
+              : connectionError
+                ? "Waiting for a connection…"
+                : latest
+                  ? (labels[latest.code] ?? "Your app is taking shape…")
+                  : "Checking request status…"
+        : "");
+
   return (
     <View>
-      <TextInput
-        accessibilityLabel="Backend HTTPS adresi"
-        placeholder="https://…"
-        value={url}
-        editable={!sending}
-        autoCapitalize="none"
-        autoCorrect={false}
-        onChangeText={setUrl}
-        style={{
-          padding: 14,
-          backgroundColor: "#edf0e5",
-          borderRadius: 14,
-          marginTop: 12,
-          color: "#203d2c",
-        }}
-      />
-      <TextInput
-        accessibilityLabel="Uygulama değişiklik isteği"
-        multiline
-        placeholder="Uygulaman nasıl değişsin?"
-        value={draft}
-        editable={!busy}
-        maxLength={4000}
-        onChangeText={setDraft}
-        style={{
-          padding: 14,
-          minHeight: 100,
-          backgroundColor: "#edf0e5",
-          borderRadius: 14,
-          marginTop: 12,
-          color: "#203d2c",
-          textAlignVertical: "top",
-        }}
-      />
-      <Pressable
-        testID="request-submit"
-        accessibilityRole="button"
-        accessibilityState={{ disabled }}
-        disabled={disabled}
-        style={[styles.button, disabled && styles.disabled]}
-        onPress={() => {
-          void submit();
-        }}
+      <View style={ui.composerViewport}>
+        <View style={[ui.composer, { width: Math.min(width - 40, 560) }]}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Collapse Morph"
+            accessibilityHint="Long press for settings"
+            onPress={onCollapse}
+            onLongPress={onOpenSettings}
+            style={ui.markButton}
+          >
+            <MorphMark active={open && !settingsOpen} busy={busy} />
+          </Pressable>
+          <TextInput
+            accessibilityLabel="App change request"
+            multiline
+            placeholder="What should change?"
+            placeholderTextColor="#abb2bf"
+            value={draft}
+            editable={!busy}
+            maxLength={4000}
+            onChangeText={setDraft}
+            style={ui.input}
+          />
+          <Pressable
+            testID="request-submit"
+            accessibilityRole="button"
+            accessibilityLabel="Send change request"
+            accessibilityState={{ disabled }}
+            disabled={disabled}
+            style={({ pressed }) => [ui.send, disabled && ui.disabled, pressed && ui.pressed]}
+            onPress={() => {
+              void submit();
+            }}
+          >
+            <View style={ui.arrow}>
+              <View style={ui.arrowStem} />
+              <View style={ui.arrowHead} />
+            </View>
+          </Pressable>
+          <Pressable
+            testID="request-settings"
+            accessibilityRole="button"
+            accessibilityLabel="Open Morph settings"
+            onPress={onOpenSettings}
+            style={ui.settingsButton}
+          >
+            <View style={ui.sliders}>
+              <View style={ui.sliderLine} />
+              <View style={ui.sliderLine} />
+              <View style={[ui.sliderKnob, { left: 4, top: 0 }]} />
+              <View style={[ui.sliderKnob, { right: 4, bottom: 0 }]} />
+            </View>
+          </Pressable>
+        </View>
+      </View>
+      {statusText ? (
+        <RequestStatus
+          text={statusText}
+          maxWidth={Math.min(width - 40, 560)}
+          error={status === "failed" || Boolean(message)}
+        />
+      ) : null}
+      <Modal
+        testID="settings-sheet"
+        visible={open && settingsOpen}
+        animationType="slide"
+        presentationStyle="fullScreen"
+        onRequestClose={onCloseSettings}
       >
-        <Text style={styles.buttonText}>
-          {sending
-            ? "Gönderiliyor…"
-            : busy
-              ? connectionError
-                ? "Bağlantı bekleniyor…"
-                : !status
-                  ? "Durum kontrol ediliyor…"
-                  : "Çalışıyor…"
-              : "İstek gönder ve yayınla"}
-        </Text>
-      </Pressable>
-      {!requestId && !sending ? (
-        <Text style={styles.notice}>İstek gönderilmedi; çalışan iş yok.</Text>
-      ) : null}
-      {requestId ? (
-        <Text selectable style={styles.detail}>
-          İstek: {requestId}
-        </Text>
-      ) : null}
-      <ScrollView
-        ref={logView}
-        nestedScrollEnabled
-        style={{ maxHeight: 240 }}
-        onContentSizeChange={() => logView.current?.scrollToEnd({ animated: true })}
-      >
-        {events.map((event) => (
-          <Text key={event.id} style={styles.detail}>
-            {new Date(event.created_at).toLocaleTimeString()} ·{" "}
-            {labels[event.code] ?? "İş ilerliyor"}
-          </Text>
-        ))}
-      </ScrollView>
-      {status === "succeeded" ? (
-        <Text style={styles.notice}>
-          Tamamlandı. Aşağıdan güncellemeyi kontrol et ve yeniden başlat.
-        </Text>
-      ) : null}
-      {status === "failed" || status === "reconcile_required" ? (
-        <Text style={styles.notice}>İş tamamlanamadı. Logları kontrol et.</Text>
-      ) : null}
-      {message ? (
-        <Text accessibilityLiveRegion="polite" style={styles.notice}>
-          {message}
-        </Text>
-      ) : null}
+        <SafeAreaProvider>
+          {open && settingsOpen ? <StatusBar barStyle="light-content" /> : null}
+          <SafeAreaView style={ui.settings}>
+            <KeyboardAvoidingView
+              style={ui.settingsBody}
+              behavior={Platform.OS === "ios" ? "padding" : "height"}
+            >
+              <View style={ui.settingsTop}>
+                <View style={ui.settingsHandle} />
+                <View style={ui.settingsHeader}>
+                  <Text style={ui.settingsTitle}>Settings</Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Close settings"
+                    onPress={onCloseSettings}
+                    style={ui.settingsClose}
+                  >
+                    <Text style={ui.settingsCloseText}>Close</Text>
+                  </Pressable>
+                </View>
+                <View style={ui.tabs}>
+                  {(["general", "versions"] as const).map((value) => (
+                    <Pressable
+                      key={value}
+                      accessibilityRole="tab"
+                      accessibilityLabel={value === "general" ? "General" : "Versions"}
+                      accessibilityState={{ selected: tab === value }}
+                      onPress={() => {
+                        Keyboard.dismiss();
+                        setTab(value);
+                      }}
+                      style={[ui.tab, tab === value && ui.tabSelected]}
+                    >
+                      <Text style={[ui.tabText, tab === value && ui.tabTextSelected]}>
+                        {value === "general" ? "General" : "Versions"}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+              </View>
+              {tab === "versions" ? (
+                <View style={ui.history}>
+                  <VersionHistory
+                    active={open && settingsOpen}
+                    refreshKey={`${requestId}:${status}`}
+                    onOpenSettings={() => setTab("general")}
+                  />
+                </View>
+              ) : null}
+              <ScrollView
+                style={tab !== "general" && ui.hidden}
+                contentContainerStyle={ui.settingsContent}
+                keyboardShouldPersistTaps="handled"
+              >
+                <Text style={[ui.label, ui.firstLabel]}>CONNECTION</Text>
+                <TextInput
+                  accessibilityLabel="Backend HTTPS address"
+                  placeholder="https://…"
+                  placeholderTextColor="#abb2bf"
+                  value={url}
+                  editable={!sending}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  onChangeText={setUrl}
+                  style={ui.backendInput}
+                />
+                <Text style={ui.label}>ACCOUNT</Text>
+                <AuthPanel dark />
+                <Text style={ui.label}>UPDATES</Text>
+                <UpdatePanel dark />
+              </ScrollView>
+            </KeyboardAvoidingView>
+          </SafeAreaView>
+        </SafeAreaProvider>
+      </Modal>
     </View>
   );
 }
+
+const ui = StyleSheet.create({
+  hidden: { display: "none" },
+  tabs: {
+    flexDirection: "row",
+    gap: 20,
+    marginTop: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: "#444b58",
+  },
+  tab: {
+    minHeight: 44,
+    justifyContent: "center",
+    borderBottomWidth: 2,
+    borderBottomColor: "transparent",
+  },
+  tabSelected: { borderBottomColor: "#f5a65b" },
+  tabText: { color: "#abb2bf", fontSize: 14 },
+  tabTextSelected: { color: "#f5a65b" },
+  composerViewport: {
+    height: 64,
+    borderRadius: 32,
+    overflow: "hidden",
+    backgroundColor: "#282c34",
+  },
+  composer: {
+    height: 64,
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "center",
+    padding: 8,
+    gap: 4,
+  },
+  markButton: { width: 40, height: 44, justifyContent: "center", alignItems: "center" },
+  input: {
+    flex: 1,
+    height: 44,
+    paddingVertical: 10,
+    paddingHorizontal: 4,
+    color: "#faf7f2",
+    fontSize: 16,
+    lineHeight: 23,
+  },
+  settingsButton: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+  sliders: { width: 20, height: 20, justifyContent: "space-around" },
+  sliderLine: { height: 2, borderRadius: 1, backgroundColor: "#f5a65b" },
+  sliderKnob: {
+    position: "absolute",
+    width: 5,
+    height: 9,
+    borderRadius: 2,
+    backgroundColor: "#f5a65b",
+    borderWidth: 1,
+    borderColor: "#282c34",
+  },
+  settingsBody: { flex: 1 },
+  settingsTop: { paddingHorizontal: 24, paddingTop: 8 },
+  settingsHandle: {
+    width: 36,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: "#636d7d",
+    alignSelf: "center",
+    marginBottom: 18,
+  },
+  history: {
+    flex: 1,
+  },
+  pressed: { transform: [{ scale: 0.93 }] },
+  send: {
+    width: 44,
+    height: 44,
+    borderRadius: 16,
+    backgroundColor: "#f5a65b",
+    justifyContent: "center",
+    alignItems: "center",
+    marginLeft: 6,
+  },
+  disabled: { opacity: 0.4 },
+  arrow: { width: 20, height: 22, alignItems: "center", justifyContent: "center" },
+  arrowStem: { width: 2, height: 18, borderRadius: 1, backgroundColor: "#282c34" },
+  arrowHead: {
+    position: "absolute",
+    top: 3,
+    width: 10,
+    height: 10,
+    borderTopWidth: 2,
+    borderLeftWidth: 2,
+    borderColor: "#282c34",
+    transform: [{ rotate: "45deg" }],
+  },
+  settings: { flex: 1, backgroundColor: "#282c34" },
+  settingsContent: { padding: 24, paddingBottom: 40 },
+  firstLabel: { marginTop: 0 },
+  settingsHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  settingsTitle: { fontSize: 24, fontWeight: "600", color: "#faf7f2", letterSpacing: -0.6 },
+  settingsClose: { padding: 12, backgroundColor: "#353b46", borderRadius: 20 },
+  settingsCloseText: { color: "#f5a65b", fontSize: 14 },
+  label: {
+    marginTop: 30,
+    marginBottom: 10,
+    fontSize: 11,
+    letterSpacing: 2,
+    color: "#abb2bf",
+    fontWeight: "600",
+  },
+  backendInput: {
+    padding: 16,
+    borderRadius: 16,
+    backgroundColor: "#353b46",
+    color: "#faf7f2",
+    fontSize: 15,
+  },
+});

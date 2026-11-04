@@ -32,7 +32,7 @@ export function Shell({
   );
 }
 
-const styles = StyleSheet.create({ root: { flex: 1, backgroundColor: "#f4f5ed" } });
+const styles = StyleSheet.create({ root: { flex: 1, backgroundColor: "#faf7f2" } });
 
 function AuthGate({ children }: { children: ReactNode }) {
   const auth = useAuth();
@@ -57,9 +57,9 @@ function AuthGate({ children }: { children: ReactNode }) {
       >
         <Text
           accessibilityRole="header"
-          style={{ color: "#203d2c", fontSize: 32, fontWeight: "700", marginBottom: 24 }}
+          style={{ color: "#301c32", fontSize: 32, fontWeight: "700", marginBottom: 24 }}
         >
-          Morph’a hoş geldin.
+          Welcome to Morph.
         </Text>
         <AuthPanel />
       </ScrollView>

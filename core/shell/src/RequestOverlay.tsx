@@ -1,26 +1,49 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
+  Animated,
   BackHandler,
+  Easing,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
-  Text,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { panelStyles } from "./panelStyles";
-import { AuthPanel } from "./AuthPanel";
 import { useAuth } from "./AuthProvider";
+import { MorphMark } from "./MorphMark";
 import { RequestPanel } from "./RequestPanel";
-import { UpdatePanel } from "./UpdatePanel";
+import { useMotionAllowed } from "./useMotionAllowed";
 
 export function RequestOverlay() {
   const [open, setOpen] = useState(false);
-  const [hasOpened, setHasOpened] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const motionAllowed = useMotionAllowed();
   const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
   const auth = useAuth();
+  const progress = useRef(new Animated.Value(0)).current;
+
+  function close() {
+    Keyboard.dismiss();
+    setOpen(false);
+    setSettingsOpen(false);
+  }
+
+  useEffect(() => {
+    const animation = Animated.timing(progress, {
+      toValue: open ? 1 : 0,
+      duration: motionAllowed ? (open ? 300 : 520) : 0,
+      easing: open ? Easing.out(Easing.cubic) : Easing.inOut(Easing.cubic),
+      useNativeDriver: false,
+    });
+
+    animation.start();
+
+    return () => animation.stop();
+  }, [open, motionAllowed, progress]);
 
   useEffect(() => {
     if (!open) {
@@ -28,7 +51,7 @@ export function RequestOverlay() {
     }
 
     const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
-      setOpen(false);
+      close();
 
       return true;
     });
@@ -37,85 +60,101 @@ export function RequestOverlay() {
   }, [open]);
 
   return (
-    <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
-      {!open ? (
+    <KeyboardAvoidingView
+      pointerEvents="box-none"
+      style={styles.overlay}
+      behavior={Platform.OS === "ios" ? "padding" : "height"}
+    >
+      {open ? (
         <Pressable
-          testID="morph-overlay"
-          accessibilityRole="button"
-          accessibilityLabel="Morph panelini aç"
-          style={[styles.floating, { bottom: Math.max(insets.bottom, 16) + 12 }]}
-          onPress={() => {
-            setHasOpened(true);
-            setOpen(true);
+          accessibilityLabel="Close Morph"
+          onPress={close}
+          style={StyleSheet.absoluteFill}
+        />
+      ) : null}
+      <View
+        pointerEvents="box-none"
+        style={[styles.dock, { paddingBottom: Math.max(insets.bottom, 16) + 18 }]}
+      >
+        <Animated.View
+          style={{
+            width: progress.interpolate({
+              inputRange: [0, 1],
+              outputRange: [64, Math.min(width - 40, 560)],
+            }),
+            height: 64,
+            borderRadius: 32,
+            backgroundColor: "#282c34",
           }}
         >
-          <Text style={styles.floatingText}>✦ Morph</Text>
-        </Pressable>
-      ) : null}
-      {/* Keep panel controls in the application's responder root on iOS. */}
-      {hasOpened ? (
-        <View
-          testID="morph-panel"
-          accessibilityViewIsModal={open}
-          importantForAccessibility={open ? "yes" : "no-hide-descendants"}
-          style={[StyleSheet.absoluteFill, !open && styles.hidden]}
-        >
-          <KeyboardAvoidingView
-            style={[styles.modal, { paddingTop: insets.top, paddingBottom: insets.bottom }]}
-            behavior={Platform.OS === "ios" ? "padding" : "height"}
+          {!open ? (
+            <Animated.View
+              style={[
+                styles.floating,
+                {
+                  opacity: progress.interpolate({
+                    inputRange: [0, 0.6, 1],
+                    outputRange: [1, 0, 0],
+                  }),
+                },
+              ]}
+            >
+              <Pressable
+                testID="morph-overlay"
+                accessibilityRole="button"
+                accessibilityLabel="Open Morph"
+                accessibilityHint="Long press for settings"
+                onPress={() => setOpen(true)}
+                onLongPress={() => {
+                  setOpen(true);
+                  setSettingsOpen(true);
+                }}
+                style={styles.launcher}
+              >
+                <MorphMark />
+              </Pressable>
+            </Animated.View>
+          ) : null}
+          <Animated.View
+            pointerEvents={open ? "auto" : "none"}
+            accessibilityElementsHidden={!open}
+            importantForAccessibility={open ? "auto" : "no-hide-descendants"}
+            style={{
+              opacity: progress.interpolate({ inputRange: [0, 0.35, 1], outputRange: [0, 0, 1] }),
+            }}
           >
-            <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-              <View style={styles.header}>
-                <Text accessibilityRole="header" style={panelStyles.title}>
-                  Morph
-                </Text>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Morph panelini kapat"
-                  style={styles.close}
-                  onPress={() => setOpen(false)}
-                >
-                  <Text>Kapat</Text>
-                </Pressable>
-              </View>
-              <Text style={styles.label}>UYGULAMANI ŞEKİLLENDİR</Text>
-              <RequestPanel key={auth.user?.id ?? "signed-out"} />
-              <Text style={styles.label}>OTURUM</Text>
-              <AuthPanel />
-              <Text style={styles.label}>CİHAZDA ÇALIŞAN SÜRÜM</Text>
-              <UpdatePanel />
-            </ScrollView>
-          </KeyboardAvoidingView>
-        </View>
-      ) : null}
-    </View>
+            <RequestPanel
+              key={auth.user?.id ?? "signed-out"}
+              open={open}
+              onCollapse={close}
+              settingsOpen={settingsOpen}
+              onOpenSettings={() => {
+                Keyboard.dismiss();
+                setSettingsOpen(true);
+              }}
+              onCloseSettings={() => setSettingsOpen(false)}
+            />
+          </Animated.View>
+        </Animated.View>
+      </View>
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
-  hidden: { display: "none" },
+  overlay: { ...StyleSheet.absoluteFill, justifyContent: "flex-end" },
+  dock: { alignItems: "center", paddingHorizontal: 20 },
+  launcher: { width: 64, height: 64, alignItems: "center", justifyContent: "center" },
   floating: {
     position: "absolute",
-    right: 20,
-    paddingHorizontal: 24,
-    paddingVertical: 17,
-    backgroundColor: "#203d2c",
-    borderRadius: 30,
-    elevation: 8,
-  },
-  floatingText: { color: "white", fontSize: 16, fontWeight: "700" },
-  modal: { flex: 1, backgroundColor: "#fafbf5" },
-  content: { padding: 24, paddingBottom: 40 },
-  header: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  close: { padding: 14, backgroundColor: "#e8eddf", borderRadius: 14 },
-  label: { marginTop: 28, fontSize: 11, letterSpacing: 2, color: "#516457", fontWeight: "700" },
-  input: {
-    minHeight: 120,
-    padding: 16,
-    backgroundColor: "#edf0e5",
-    borderRadius: 16,
-    marginTop: 14,
-    fontSize: 16,
-    color: "#203d2c",
+    left: "50%",
+    marginLeft: -32,
+    bottom: 0,
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    backgroundColor: "#282c34",
+    alignItems: "center",
+    justifyContent: "center",
   },
 });

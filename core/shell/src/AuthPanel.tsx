@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { useAuth } from "./AuthProvider";
-import { panelStyles } from "./panelStyles";
+import { panelStyles as lightPanelStyles, darkPanelStyles } from "./panelStyles";
 
-export function AuthPanel() {
+export function AuthPanel({ dark = false }: { dark?: boolean }) {
+  const panelStyles = dark ? darkPanelStyles : lightPanelStyles;
   const auth = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -27,16 +28,16 @@ export function AuthPanel() {
       if (error) {
         setMessage(
           error.code === "invalid_credentials"
-            ? "E-posta veya şifre hatalı."
+            ? "Incorrect email or password."
             : error.code === "email_not_confirmed"
-              ? "Giriş yapmadan önce e-posta adresini doğrula."
-              : "Giriş yapılamadı. Bağlantını kontrol edip tekrar dene.",
+              ? "Verify your email address before signing in."
+              : "Unable to sign in. Check your connection and try again.",
         );
       } else {
         setPassword("");
       }
     } catch {
-      setMessage("Giriş yapılamadı. Bağlantını kontrol edip tekrar dene.");
+      setMessage("Unable to sign in. Check your connection and try again.");
     } finally {
       setBusy(false);
     }
@@ -54,10 +55,10 @@ export function AuthPanel() {
       const { error } = await auth.client.auth.signOut({ scope: "local" });
 
       if (error) {
-        setMessage("Çıkış yapılamadı. Tekrar dene.");
+        setMessage("Unable to sign out. Try again.");
       }
     } catch {
-      setMessage("Çıkış yapılamadı. Bağlantını kontrol et.");
+      setMessage("Unable to sign out. Check your connection.");
     } finally {
       setBusy(false);
     }
@@ -66,16 +67,16 @@ export function AuthPanel() {
   if (auth.status === "unconfigured") {
     return (
       <Text style={panelStyles.notice}>
-        Supabase yapılandırılmadı. Oturum açma için public bağlantı ayarları gerekiyor.
+        Supabase is not configured. Public connection settings are required to sign in.
       </Text>
     );
   }
 
   if (auth.status === "loading") {
     return (
-      <View accessibilityLabel="Oturum doğrulanıyor">
+      <View accessibilityLabel="Verifying your session">
         <ActivityIndicator />
-        <Text style={panelStyles.detail}>Oturum doğrulanıyor…</Text>
+        <Text style={panelStyles.detail}>Verifying your session…</Text>
       </View>
     );
   }
@@ -83,7 +84,7 @@ export function AuthPanel() {
   if (auth.status === "signedIn") {
     return (
       <View testID="auth-session">
-        <Text style={panelStyles.detail}>Giriş yapıldı: {auth.user.email ?? "Kullanıcı"}</Text>
+        <Text style={panelStyles.detail}>Signed in as: {auth.user.email ?? "User"}</Text>
         <Pressable
           testID="auth-signout"
           accessibilityRole="button"
@@ -93,7 +94,7 @@ export function AuthPanel() {
             void signOut();
           }}
         >
-          <Text style={panelStyles.buttonText}>{busy ? "Bekleniyor…" : "Çıkış yap"}</Text>
+          <Text style={panelStyles.buttonText}>{busy ? "Please wait…" : "Sign out"}</Text>
         </Pressable>
         {message ? (
           <Text accessibilityLiveRegion="polite" style={panelStyles.notice}>
@@ -107,14 +108,16 @@ export function AuthPanel() {
   if (auth.status === "error") {
     return (
       <View>
-        <Text style={panelStyles.notice}>Oturum doğrulanamadı. Ağ bağlantısını kontrol et.</Text>
+        <Text style={panelStyles.notice}>
+          Unable to verify your session. Check your connection.
+        </Text>
         <Pressable
           testID="auth-retry"
           accessibilityRole="button"
           style={panelStyles.button}
           onPress={auth.retry}
         >
-          <Text style={panelStyles.buttonText}>Tekrar doğrula</Text>
+          <Text style={panelStyles.buttonText}>Verify again</Text>
         </Pressable>
         <Pressable
           accessibilityRole="button"
@@ -124,7 +127,7 @@ export function AuthPanel() {
             void signOut();
           }}
         >
-          <Text style={panelStyles.buttonText}>Oturumu kapat</Text>
+          <Text style={panelStyles.buttonText}>Sign out</Text>
         </Pressable>
         {message ? (
           <Text accessibilityLiveRegion="polite" style={panelStyles.notice}>
@@ -141,8 +144,8 @@ export function AuthPanel() {
     <View testID="auth-form">
       <TextInput
         testID="auth-email"
-        accessibilityLabel="E-posta"
-        placeholder="E-posta"
+        accessibilityLabel="Email"
+        placeholder="Email"
         autoCapitalize="none"
         autoCorrect={false}
         keyboardType="email-address"
@@ -151,12 +154,13 @@ export function AuthPanel() {
         editable={!busy}
         value={email}
         onChangeText={setEmail}
-        style={styles.input}
+        placeholderTextColor={dark ? "#abb2bf" : "#826c88"}
+        style={[styles.input, dark && styles.darkInput]}
       />
       <TextInput
         testID="auth-password"
-        accessibilityLabel="Şifre"
-        placeholder="Şifre"
+        accessibilityLabel="Password"
+        placeholder="Password"
         secureTextEntry
         autoCapitalize="none"
         autoCorrect={false}
@@ -165,7 +169,8 @@ export function AuthPanel() {
         editable={!busy}
         value={password}
         onChangeText={setPassword}
-        style={styles.input}
+        placeholderTextColor={dark ? "#abb2bf" : "#826c88"}
+        style={[styles.input, dark && styles.darkInput]}
       />
       <Pressable
         testID="auth-signin"
@@ -177,9 +182,9 @@ export function AuthPanel() {
           void signIn();
         }}
       >
-        <Text style={panelStyles.buttonText}>{busy ? "Giriş yapılıyor…" : "Giriş yap"}</Text>
+        <Text style={panelStyles.buttonText}>{busy ? "Signing in…" : "Sign in"}</Text>
       </Pressable>
-      <Text style={panelStyles.detail}>Tek test hesabınla giriş yap.</Text>
+      <Text style={panelStyles.detail}>Sign in with your test account.</Text>
       {message ? (
         <Text accessibilityLiveRegion="polite" style={panelStyles.notice}>
           {message}
@@ -190,12 +195,13 @@ export function AuthPanel() {
 }
 
 const styles = StyleSheet.create({
+  darkInput: { backgroundColor: "#353b46", color: "#faf7f2" },
   input: {
-    backgroundColor: "#edf0e5",
+    backgroundColor: "#eee8ee",
     padding: 16,
     borderRadius: 14,
     marginTop: 12,
-    color: "#203d2c",
+    color: "#301c32",
     fontSize: 16,
   },
 });

@@ -39,7 +39,7 @@ test("S0 mounts; unavailable backend never reports a queued or running request",
   await act(async () => open.props.onPress());
   const send = tree.root.findByProps({ testID: "request-submit" });
   expect(send.props.accessibilityState.disabled).toBe(true);
-  expect(JSON.stringify(tree.toJSON())).toContain("İstek gönderilmedi; çalışan iş yok.");
+  expect(tree.root.findAllByProps({ testID: "request-status" })).toHaveLength(0);
   await act(async () => tree.unmount());
 });
 
@@ -58,6 +58,11 @@ test("a UserApp render failure leaves fallback and shell overlay usable", async 
 
   expect(tree.root.findByProps({ testID: "user-app-fallback" })).toBeTruthy();
   await act(async () => tree.root.findByProps({ testID: "morph-overlay" }).props.onPress());
+
+  await act(async () =>
+    tree.root.findByProps({ accessibilityLabel: "Collapse Morph" }).props.onLongPress(),
+  );
+
   expect(tree.root.findByProps({ testID: "running-update-id" })).toBeTruthy();
   await act(async () => tree.unmount());
 });
@@ -81,20 +86,36 @@ test("closing and reopening the panel preserves the draft and leaves UserApp mou
 
   await act(async () =>
     tree.root
-      .findByProps({ accessibilityLabel: "Uygulama değişiklik isteği" })
+      .findByProps({ accessibilityLabel: "App change request" })
       .props.onChangeText("Merhaba Fatih"),
   );
 
+  await act(async () => tree.root.findByProps({ testID: "request-settings" }).props.onPress());
+
+  expect(tree.root.findByProps({ testID: "settings-sheet" }).props.presentationStyle).toBe(
+    "fullScreen",
+  );
+
+  expect(tree.root.findByProps({ testID: "settings-sheet" }).props.visible).toBe(true);
+
+  expect(tree.root.findByProps({ accessibilityLabel: "App change request" }).props.value).toBe(
+    "Merhaba Fatih",
+  );
+
   await act(async () =>
-    tree.root.findByProps({ accessibilityLabel: "Morph panelini kapat" }).props.onPress(),
+    tree.root.findByProps({ accessibilityLabel: "Close settings" }).props.onPress(),
+  );
+
+  await act(async () =>
+    tree.root.findByProps({ accessibilityLabel: "Close Morph" }).props.onPress(),
   );
 
   expect(tree.root.findByProps({ testID: "morph-overlay" })).toBeTruthy();
   await act(async () => tree.root.findByProps({ testID: "morph-overlay" }).props.onPress());
 
-  expect(
-    tree.root.findByProps({ accessibilityLabel: "Uygulama değişiklik isteği" }).props.value,
-  ).toBe("Merhaba Fatih");
+  expect(tree.root.findByProps({ accessibilityLabel: "App change request" }).props.value).toBe(
+    "Merhaba Fatih",
+  );
 
   expect(unmounted).not.toHaveBeenCalled();
   await act(async () => tree.unmount());
@@ -162,6 +183,11 @@ test("verified login mounts UserApp; signout removes it and backend stays disabl
   expect(tree.root.findByProps({ testID: "private-app" })).toBeTruthy();
   await act(async () => tree.root.findByProps({ testID: "morph-overlay" }).props.onPress());
   expect(tree.root.findByProps({ testID: "request-submit" }).props.disabled).toBe(true);
+
+  await act(async () =>
+    tree.root.findByProps({ accessibilityLabel: "Collapse Morph" }).props.onLongPress(),
+  );
+
   await act(async () => tree.root.findByProps({ testID: "auth-signout" }).props.onPress());
   expect(tree.root.findAllByProps({ testID: "private-app" })).toHaveLength(0);
   await act(async () => tree.unmount());
@@ -230,7 +256,7 @@ test("refreshing the same verified identity preserves UserApp state", async () =
   await act(async () => tree.unmount());
 });
 
-test("authenticated mobile request opts into publishing and displays durable live events", async () => {
+test("authenticated mobile request publishes and shows only its current durable status", async () => {
   const storage = AsyncStorage;
   await storage.clear();
   const id = "22222222-2222-4222-8222-222222222222";
@@ -254,13 +280,17 @@ test("authenticated mobile request opts into publishing and displays durable liv
 
   await act(async () => tree.root.findByProps({ testID: "morph-overlay" }).props.onPress());
 
+  await act(async () =>
+    tree.root.findByProps({ accessibilityLabel: "Collapse Morph" }).props.onLongPress(),
+  );
+
   await act(async () => {
     tree.root
-      .findByProps({ accessibilityLabel: "Backend HTTPS adresi" })
+      .findByProps({ accessibilityLabel: "Backend HTTPS address" })
       .props.onChangeText("https://test.example.invalid");
 
     tree.root
-      .findByProps({ accessibilityLabel: "Uygulama değişiklik isteği" })
+      .findByProps({ accessibilityLabel: "App change request" })
       .props.onChangeText("Sayaç ekle");
   });
 
@@ -274,8 +304,9 @@ test("authenticated mobile request opts into publishing and displays durable liv
     request: "Sayaç ekle",
   });
 
-  expect(JSON.stringify(tree.toJSON())).toContain("Kaynak yazılıyor");
-  expect(JSON.stringify(tree.toJSON())).toContain("Tamamlandı. Aşağıdan");
+  expect(JSON.stringify(tree.toJSON())).not.toContain("Updating your app…");
+  expect(tree.root.findByProps({ testID: "request-status" })).toBeTruthy();
+  expect(JSON.stringify(tree.toJSON())).toContain("Ready. Apply the update in Settings.");
   await act(async () => tree.unmount());
   fetchMock.mockClear();
 
@@ -288,13 +319,14 @@ test("authenticated mobile request opts into publishing and displays durable liv
   });
 
   await act(async () => tree.root.findByProps({ testID: "morph-overlay" }).props.onPress());
-  expect(JSON.stringify(tree.toJSON())).toContain("Tamamlandı. Aşağıdan");
-  expect(JSON.stringify(tree.toJSON())).toContain("Kaynak yazılıyor");
+  expect(JSON.stringify(tree.toJSON())).toContain("Ready. Apply the update in Settings.");
+  expect(JSON.stringify(tree.toJSON())).not.toContain("Updating your app…");
+  expect(tree.root.findByProps({ testID: "request-status" })).toBeTruthy();
   expect(fetchMock).not.toHaveBeenCalled();
 
   await act(async () =>
     tree.root
-      .findByProps({ accessibilityLabel: "Uygulama değişiklik isteği" })
+      .findByProps({ accessibilityLabel: "App change request" })
       .props.onChangeText("Yeni istek"),
   );
 
@@ -338,13 +370,18 @@ test("an old saved request offline stays unverified and its backend can be corre
   });
 
   await act(async () => tree.root.findByProps({ testID: "morph-overlay" }).props.onPress());
-  expect(JSON.stringify(tree.toJSON())).toContain("Bağlantı bekleniyor…");
+  expect(JSON.stringify(tree.toJSON())).toContain("Waiting for a connection…");
   expect(JSON.stringify(tree.toJSON())).not.toContain("Çalışıyor…");
   expect(tree.root.findByProps({ testID: "request-submit" }).props.disabled).toBe(true);
-  const backend = tree.root.findByProps({ accessibilityLabel: "Backend HTTPS adresi" });
+
+  await act(async () =>
+    tree.root.findByProps({ accessibilityLabel: "Collapse Morph" }).props.onLongPress(),
+  );
+
+  const backend = tree.root.findByProps({ accessibilityLabel: "Backend HTTPS address" });
   expect(backend.props.editable).toBe(true);
   await act(async () => backend.props.onChangeText("https://new.example.invalid"));
-  expect(JSON.stringify(tree.toJSON())).toContain("Tamamlandı. Aşağıdan");
+  expect(JSON.stringify(tree.toJSON())).toContain("Ready. Apply the update in Settings.");
   expect(fetchMock.mock.calls.every(([, options]) => options.method === "GET")).toBe(true);
 
   expect(JSON.parse(await AsyncStorage.getItem("morph.request.fixture-user"))).toMatchObject({
@@ -378,17 +415,160 @@ test("mobile request rejects a non-HTTPS backend before transmitting a session",
 
   await act(async () => tree.root.findByProps({ testID: "morph-overlay" }).props.onPress());
 
+  await act(async () =>
+    tree.root.findByProps({ accessibilityLabel: "Collapse Morph" }).props.onLongPress(),
+  );
+
   await act(async () => {
     tree.root
-      .findByProps({ accessibilityLabel: "Backend HTTPS adresi" })
+      .findByProps({ accessibilityLabel: "Backend HTTPS address" })
       .props.onChangeText("http://test.example.invalid");
 
     tree.root
-      .findByProps({ accessibilityLabel: "Uygulama değişiklik isteği" })
+      .findByProps({ accessibilityLabel: "App change request" })
       .props.onChangeText("Sayaç ekle");
   });
 
   await act(async () => tree.root.findByProps({ testID: "request-submit" }).props.onPress());
   expect(fetchMock).not.toHaveBeenCalled();
+  await act(async () => tree.unmount());
+});
+
+test("the composer replaces the current status instead of rendering event history", async () => {
+  await AsyncStorage.clear();
+  const id = "44444444-4444-4444-8444-444444444444";
+
+  await AsyncStorage.setItem(
+    "morph.request.fixture-user",
+    JSON.stringify({ url: "https://test.example.invalid", requestId: id }),
+  );
+
+  jest.spyOn(globalThis, "fetch").mockImplementation(async (url) => ({
+    ok: true,
+    json: async () =>
+      String(url).includes("/events")
+        ? {
+            events: [
+              { id: 1, code: "request_queued", created_at: "2026-11-03T00:00:00Z" },
+              { id: 2, code: "tool_write_file", created_at: "2026-11-03T00:00:01Z" },
+            ],
+          }
+        : { status: "running" },
+  }));
+
+  let tree;
+
+  await act(async () => {
+    tree = create(
+      <Shell
+        authClient={fakeAuthClient({ access_token: "fixture-token" })}
+        UserApp={() => <Text>fixture</Text>}
+      />,
+    );
+  });
+
+  await act(async () => tree.root.findByProps({ testID: "morph-overlay" }).props.onPress());
+  const rendered = JSON.stringify(tree.toJSON());
+  expect(rendered).toContain("Updating your app…");
+  expect(rendered).not.toContain("Request queued");
+  expect(rendered).not.toContain("00:00:01");
+  expect(tree.root.findAllByProps({ accessibilityLabel: "Backend HTTPS address" })).toHaveLength(0);
+  await act(async () => tree.unmount());
+  await AsyncStorage.clear();
+});
+
+test("version history reads only the owner's platform and distinguishes published from installed", async () => {
+  await AsyncStorage.clear();
+  const client = fakeAuthClient({ access_token: "fixture-token" });
+
+  const base = {
+    snapshot_id: "snapshot",
+    status: "succeeded",
+    publication_state: "published",
+    created_at: "2026-11-04T10:00:00Z",
+    operation: "publish",
+    app_snapshots: { request_summary: "Ana ekran düzenlendi" },
+  };
+
+  const query = {
+    select: jest.fn().mockReturnThis(),
+    eq: jest.fn().mockReturnThis(),
+    order: jest.fn().mockReturnThis(),
+    range: jest.fn().mockReturnThis(),
+    abortSignal: jest.fn().mockResolvedValue({
+      data: [
+        {
+          ...base,
+          id: "current-build",
+          publication_result: { id: "11111111-1111-4111-8111-111111111111" },
+        },
+        { ...base, id: "older-build", publication_result: { id: "older-update" } },
+        {
+          ...base,
+          id: "failed-build",
+          status: "failed",
+          publication_state: "none",
+          publication_result: null,
+        },
+      ],
+      error: null,
+    }),
+  };
+
+  client.from = jest.fn(() => query);
+  let tree;
+
+  await act(async () => {
+    tree = create(<Shell authClient={client} UserApp={() => <Text>fixture</Text>} />);
+  });
+
+  await act(async () => tree.root.findByProps({ testID: "morph-overlay" }).props.onPress());
+  await act(async () => tree.root.findByProps({ testID: "request-settings" }).props.onPress());
+  await act(async () => tree.root.findByProps({ accessibilityLabel: "Versions" }).props.onPress());
+  expect(client.from).toHaveBeenCalledWith("builds");
+  expect(query.eq).toHaveBeenCalledWith("user_id", "fixture-user");
+  expect(query.eq).toHaveBeenCalledWith("platform", "ios");
+
+  expect(
+    tree.root
+      .findByProps({ testID: "version-current-build" })
+      .findByProps({ children: "On this device" }),
+  ).toBeTruthy();
+
+  expect(
+    tree.root.findByProps({ testID: "version-older-build" }).findByProps({ children: "Published" }),
+  ).toBeTruthy();
+
+  expect(
+    tree.root.findByProps({ testID: "version-failed-build" }).findByProps({ children: "Failed" }),
+  ).toBeTruthy();
+
+  await act(async () => tree.unmount());
+});
+
+test("version history reports read failures instead of claiming an empty history", async () => {
+  await AsyncStorage.clear();
+  const client = fakeAuthClient({ access_token: "fixture-token" });
+
+  const query = {
+    select: jest.fn().mockReturnThis(),
+    eq: jest.fn().mockReturnThis(),
+    order: jest.fn().mockReturnThis(),
+    range: jest.fn().mockReturnThis(),
+    abortSignal: jest.fn().mockResolvedValue({ data: null, error: new Error("offline") }),
+  };
+
+  client.from = jest.fn(() => query);
+  let tree;
+
+  await act(async () => {
+    tree = create(<Shell authClient={client} UserApp={() => <Text>fixture</Text>} />);
+  });
+
+  await act(async () => tree.root.findByProps({ testID: "morph-overlay" }).props.onPress());
+  await act(async () => tree.root.findByProps({ testID: "request-settings" }).props.onPress());
+  await act(async () => tree.root.findByProps({ accessibilityLabel: "Versions" }).props.onPress());
+  expect(JSON.stringify(tree.toJSON())).toContain("Unable to refresh versions.");
+  expect(JSON.stringify(tree.toJSON())).not.toContain("No versions yet.");
   await act(async () => tree.unmount());
 });

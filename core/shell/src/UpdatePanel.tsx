@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { Pressable, Text } from "react-native";
 import * as Updates from "expo-updates";
-import { panelStyles as styles } from "./panelStyles";
+import { panelStyles, darkPanelStyles } from "./panelStyles";
 
 type Phase = "idle" | "checking" | "ready" | "applying";
 
-export function UpdatePanel() {
+export function UpdatePanel({ dark = false }: { dark?: boolean }) {
+  const styles = dark ? darkPanelStyles : panelStyles;
   const [phase, setPhase] = useState<Phase>("idle");
   const [message, setMessage] = useState<string | null>(null);
   const busy = phase === "checking" || phase === "applying";
@@ -18,7 +19,7 @@ export function UpdatePanel() {
       const result = await Updates.checkForUpdateAsync();
 
       if (!result.isAvailable) {
-        setMessage("Bu runtime için yeni güncelleme yok.");
+        setMessage("No new update is available for this runtime.");
         setPhase("idle");
 
         return;
@@ -26,13 +27,11 @@ export function UpdatePanel() {
 
       await Updates.fetchUpdateAsync();
       setPhase("ready");
-      setMessage("Güncelleme indirildi. Yeniden başlatarak uygula.");
+      setMessage("Update downloaded. Restart to apply it.");
     } catch {
       setPhase("idle");
 
-      setMessage(
-        "Güncelleme kontrol edilemedi. Ağ bağlantısını ve EAS yapılandırmasını kontrol et.",
-      );
+      setMessage("Unable to check for updates. Check your connection and EAS configuration.");
     }
   }
 
@@ -43,23 +42,23 @@ export function UpdatePanel() {
       await Updates.reloadAsync();
     } catch {
       setPhase("ready");
-      setMessage("Yeniden başlatılamadı. Uygulamayı kapatıp tekrar aç.");
+      setMessage("Unable to restart. Close and reopen the app.");
     }
   }
 
   return (
     <>
       <Text selectable style={styles.detail}>
-        Channel: {Updates.channel ?? "bağlı değil"}
+        Channel: {Updates.channel ?? "not connected"}
       </Text>
       <Text selectable style={styles.detail}>
-        Runtime: {Updates.runtimeVersion ?? "geliştirme"}
+        Runtime: {Updates.runtimeVersion ?? "development"}
       </Text>
       <Text selectable testID="running-update-id" style={styles.detail}>
-        Çalışan update: {Updates.updateId ?? "embedded / geliştirme"}
+        Current update: {Updates.updateId ?? "embedded / development"}
       </Text>
       <Text style={styles.detail}>Embedded: {String(Updates.isEmbeddedLaunch)}</Text>
-      <Text style={styles.detail}>Acil başlangıç: {String(Updates.isEmergencyLaunch)}</Text>
+      <Text style={styles.detail}>Emergency launch: {String(Updates.isEmergencyLaunch)}</Text>
       {Updates.isEnabled ? (
         <Pressable
           accessibilityRole="button"
@@ -71,16 +70,12 @@ export function UpdatePanel() {
           }}
         >
           <Text style={styles.buttonText}>
-            {busy
-              ? "Bekleniyor…"
-              : phase === "ready"
-                ? "Yeniden başlat ve uygula"
-                : "Güncellemeyi kontrol et"}
+            {busy ? "Please wait…" : phase === "ready" ? "Restart and apply" : "Check for updates"}
           </Text>
         </Pressable>
       ) : (
         <Text style={styles.notice}>
-          OTA kapalı. Doğrulama için EAS bağlı release binary gerekir.
+          OTA updates are disabled. An EAS-linked release build is required.
         </Text>
       )}
       {message ? (

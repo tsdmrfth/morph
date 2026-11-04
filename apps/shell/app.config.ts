@@ -15,7 +15,7 @@ const config: ExpoConfig = {
   ios: { bundleIdentifier: "com.morph.shell", supportsTablet: false },
   android: { package: "com.morph.shell" },
   // Increment whenever the native surface changes; OTA preserves this contract.
-  runtimeVersion: "morph-sdk58-v2",
+  runtimeVersion: "morph-sdk58-v3",
   updates: {
     url: `https://u.expo.dev/${projectId}`,
     // Also makes local release builds target the same channel as EAS builds.
