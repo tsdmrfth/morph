@@ -82,11 +82,10 @@ export function RequestOverlay() {
               inputRange: [0, 1],
               outputRange: [64, Math.min(width - 40, 560)],
             }),
-            height: 64,
-            borderRadius: 32,
-            backgroundColor: "#282c34",
+            minHeight: 64,
           }}
         >
+          <View pointerEvents="none" style={styles.composerBackground} />
           {!open ? (
             <Animated.View
               style={[
@@ -144,6 +143,15 @@ export function RequestOverlay() {
 const styles = StyleSheet.create({
   overlay: { ...StyleSheet.absoluteFill, justifyContent: "flex-end" },
   dock: { alignItems: "center", paddingHorizontal: 20 },
+  composerBackground: {
+    position: "absolute",
+    bottom: 0,
+    left: 0,
+    right: 0,
+    height: 64,
+    borderRadius: 32,
+    backgroundColor: "#282c34",
+  },
   launcher: { width: 64, height: 64, alignItems: "center", justifyContent: "center" },
   floating: {
     position: "absolute",

@@ -1,15 +1,19 @@
 import { useEffect, useRef } from "react";
-import { Animated, Easing, StyleSheet, Text, View } from "react-native";
+import { Animated, Easing, StyleSheet, Text, View, Pressable } from "react-native";
 import { useMotionAllowed } from "./useMotionAllowed";
 
 export function RequestStatus({
   text,
   maxWidth,
   error,
+  onUpdate,
+  updating = false,
 }: {
   text: string;
   maxWidth: number;
   error: boolean;
+  onUpdate?: () => void;
+  updating?: boolean;
 }) {
   const width = useRef(new Animated.Value(0)).current;
   const height = useRef(new Animated.Value(0)).current;
@@ -25,7 +29,11 @@ export function RequestStatus({
   );
 
   return (
-    <View testID="request-status" pointerEvents="none" style={[styles.anchor, { width: maxWidth }]}>
+    <View
+      testID="request-status"
+      pointerEvents="box-none"
+      style={[styles.anchor, { width: maxWidth }]}
+    >
       <Animated.View style={[styles.background, { width, height }]} />
       <View
         style={styles.content}
@@ -55,6 +63,18 @@ export function RequestStatus({
         <Text accessibilityLiveRegion="polite" style={styles.text}>
           {text}
         </Text>
+        {onUpdate ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Update app"
+            accessibilityState={{ disabled: updating }}
+            disabled={updating}
+            onPress={onUpdate}
+            style={[styles.update, updating && { opacity: 0.5 }]}
+          >
+            <Text style={styles.updateText}>{updating ? "Updating…" : "Update"}</Text>
+          </Pressable>
+        ) : null}
       </View>
     </View>
   );
@@ -62,8 +82,6 @@ export function RequestStatus({
 
 const styles = StyleSheet.create({
   anchor: {
-    position: "absolute",
-    bottom: "100%",
     alignSelf: "center",
     alignItems: "center",
     marginBottom: 4,
@@ -83,6 +101,15 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 7,
   },
+  update: {
+    minHeight: 36,
+    paddingHorizontal: 12,
+    justifyContent: "center",
+    borderRadius: 9,
+    backgroundColor: "#f5a65b",
+    marginLeft: 4,
+  },
+  updateText: { color: "#282c34", fontSize: 12, fontWeight: "600" },
   text: { flexShrink: 1, color: "#d7dce5", fontSize: 11, lineHeight: 15 },
   dot: { width: 5, height: 5, borderRadius: 3, backgroundColor: "#f5a65b" },
   errorDot: { backgroundColor: "#efb09e" },

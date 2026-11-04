@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  ActivityIndicator,
   Keyboard,
   KeyboardAvoidingView,
   Modal,
@@ -15,9 +16,11 @@ import {
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { AuthPanel } from "./AuthPanel";
+import { useUpdateStatus } from "./useUpdateStatus";
 import { UpdatePanel } from "./UpdatePanel";
 import { VersionHistory } from "./VersionHistory";
 import { MorphMark } from "./MorphMark";
+import { SettingsTabs } from "./SettingsTabs";
 import { RequestStatus } from "./RequestStatus";
 import * as Updates from "expo-updates";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -62,6 +65,7 @@ export function RequestPanel({
   onCloseSettings: () => void;
 }) {
   const auth = useAuth();
+  const update = useUpdateStatus();
   const { width } = useWindowDimensions();
   const owner = auth.user?.id;
   const [tab, setTab] = useState<"general" | "versions">("general");
@@ -72,6 +76,7 @@ export function RequestPanel({
   const [events, setEvents] = useState<Event[]>([]);
   const [message, setMessage] = useState("");
   const [sending, setSending] = useState(false);
+  const [updating, setUpdating] = useState(false);
   const [connectionError, setConnectionError] = useState(false);
   const cursor = useRef(0);
   const generation = useRef(0);
@@ -302,18 +307,55 @@ export function RequestPanel({
     }
   }
 
-  const busy = sending || Boolean(requestId && !terminal.includes(status));
+  useEffect(() => {
+    if (!open || !Updates.isEnabled) {
+      return;
+    }
+
+    // Recheck when the composer opens or a request finishes publishing.
+    // Failures must never turn a cached success into an update notification.
+    void Updates.checkForUpdateAsync().catch(() => {});
+  }, [open, status]);
+
+  async function applyUpdate() {
+    if (updating) {
+      return;
+    }
+
+    setUpdating(true);
+    setMessage("");
+
+    try {
+      if (!update.pending) {
+        const result = await Updates.fetchUpdateAsync();
+
+        if (!result.isNew && !result.isRollBackToEmbedded) {
+          await Updates.checkForUpdateAsync();
+
+          return;
+        }
+      }
+
+      await Updates.reloadAsync();
+    } catch {
+      setMessage("Unable to update. Please try again.");
+    } finally {
+      setUpdating(false);
+    }
+  }
+
+  const busy = updating || sending || Boolean(requestId && !terminal.includes(status));
   const disabled = auth.status !== "signedIn" || busy || !draft.trim() || !url.trim();
 
   const latest = events.at(-1);
 
   const statusText =
-    message ||
+    (updating ? "Updating…" : message) ||
     (sending
       ? "Sending your request…"
       : requestId
         ? status === "succeeded"
-          ? "Ready. Apply the update in Settings."
+          ? update.message
           : status === "failed"
             ? "Unable to complete the changes. You can try again."
             : status === "reconcile_required"
@@ -323,10 +365,27 @@ export function RequestPanel({
                 : latest
                   ? (labels[latest.code] ?? "Your app is taking shape…")
                   : "Checking request status…"
-        : "");
+        : update.message);
 
   return (
     <View>
+      {statusText ? (
+        <RequestStatus
+          text={statusText}
+          maxWidth={Math.min(width - 40, 560)}
+          error={status === "failed" || Boolean(message)}
+          onUpdate={
+            !sending &&
+            (!requestId || terminal.includes(status)) &&
+            (update.pending || update.available)
+              ? () => {
+                  void applyUpdate();
+                }
+              : undefined
+          }
+          updating={updating}
+        />
+      ) : null}
       <View style={ui.composerViewport}>
         <View style={[ui.composer, { width: Math.min(width - 40, 560) }]}>
           <Pressable
@@ -342,7 +401,7 @@ export function RequestPanel({
           <TextInput
             accessibilityLabel="App change request"
             multiline
-            placeholder="What should change?"
+            placeholder="Describe your idea…"
             placeholderTextColor="#abb2bf"
             value={draft}
             editable={!busy}
@@ -354,17 +413,25 @@ export function RequestPanel({
             testID="request-submit"
             accessibilityRole="button"
             accessibilityLabel="Send change request"
-            accessibilityState={{ disabled }}
+            accessibilityState={{ disabled, busy }}
             disabled={disabled}
             style={({ pressed }) => [ui.send, disabled && ui.disabled, pressed && ui.pressed]}
             onPress={() => {
               void submit();
             }}
           >
-            <View style={ui.arrow}>
-              <View style={ui.arrowStem} />
-              <View style={ui.arrowHead} />
-            </View>
+            {busy ? (
+              <ActivityIndicator
+                accessibilityLabel="Processing request"
+                color="#282c34"
+                size="small"
+              />
+            ) : (
+              <View style={ui.arrow}>
+                <View style={ui.arrowStem} />
+                <View style={ui.arrowHead} />
+              </View>
+            )}
           </Pressable>
           <Pressable
             testID="request-settings"
@@ -382,13 +449,6 @@ export function RequestPanel({
           </Pressable>
         </View>
       </View>
-      {statusText ? (
-        <RequestStatus
-          text={statusText}
-          maxWidth={Math.min(width - 40, 560)}
-          error={status === "failed" || Boolean(message)}
-        />
-      ) : null}
       <Modal
         testID="settings-sheet"
         visible={open && settingsOpen}
@@ -416,57 +476,44 @@ export function RequestPanel({
                     <Text style={ui.settingsCloseText}>Close</Text>
                   </Pressable>
                 </View>
-                <View style={ui.tabs}>
-                  {(["general", "versions"] as const).map((value) => (
-                    <Pressable
-                      key={value}
-                      accessibilityRole="tab"
-                      accessibilityLabel={value === "general" ? "General" : "Versions"}
-                      accessibilityState={{ selected: tab === value }}
-                      onPress={() => {
-                        Keyboard.dismiss();
-                        setTab(value);
-                      }}
-                      style={[ui.tab, tab === value && ui.tabSelected]}
-                    >
-                      <Text style={[ui.tabText, tab === value && ui.tabTextSelected]}>
-                        {value === "general" ? "General" : "Versions"}
-                      </Text>
-                    </Pressable>
-                  ))}
-                </View>
               </View>
-              {tab === "versions" ? (
-                <View style={ui.history}>
+              <SettingsTabs
+                tab={tab}
+                onChange={(value) => {
+                  Keyboard.dismiss();
+                  setTab(value);
+                }}
+                versions={
                   <VersionHistory
-                    active={open && settingsOpen}
+                    active={open && settingsOpen && tab === "versions"}
                     refreshKey={`${requestId}:${status}`}
                     onOpenSettings={() => setTab("general")}
                   />
-                </View>
-              ) : null}
-              <ScrollView
-                style={tab !== "general" && ui.hidden}
-                contentContainerStyle={ui.settingsContent}
-                keyboardShouldPersistTaps="handled"
-              >
-                <Text style={[ui.label, ui.firstLabel]}>CONNECTION</Text>
-                <TextInput
-                  accessibilityLabel="Backend HTTPS address"
-                  placeholder="https://…"
-                  placeholderTextColor="#abb2bf"
-                  value={url}
-                  editable={!sending}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  onChangeText={setUrl}
-                  style={ui.backendInput}
-                />
-                <Text style={ui.label}>ACCOUNT</Text>
-                <AuthPanel dark />
-                <Text style={ui.label}>UPDATES</Text>
-                <UpdatePanel dark />
-              </ScrollView>
+                }
+                general={
+                  <ScrollView
+                    contentContainerStyle={ui.settingsContent}
+                    keyboardShouldPersistTaps="handled"
+                  >
+                    <Text style={[ui.label, ui.firstLabel]}>CONNECTION</Text>
+                    <TextInput
+                      accessibilityLabel="Backend HTTPS address"
+                      placeholder="https://…"
+                      placeholderTextColor="#abb2bf"
+                      value={url}
+                      editable={!sending}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      onChangeText={setUrl}
+                      style={ui.backendInput}
+                    />
+                    <Text style={ui.label}>ACCOUNT</Text>
+                    <AuthPanel dark />
+                    <Text style={ui.label}>UPDATES</Text>
+                    <UpdatePanel dark />
+                  </ScrollView>
+                }
+              />
             </KeyboardAvoidingView>
           </SafeAreaView>
         </SafeAreaProvider>
@@ -476,23 +523,6 @@ export function RequestPanel({
 }
 
 const ui = StyleSheet.create({
-  hidden: { display: "none" },
-  tabs: {
-    flexDirection: "row",
-    gap: 20,
-    marginTop: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: "#444b58",
-  },
-  tab: {
-    minHeight: 44,
-    justifyContent: "center",
-    borderBottomWidth: 2,
-    borderBottomColor: "transparent",
-  },
-  tabSelected: { borderBottomColor: "#f5a65b" },
-  tabText: { color: "#abb2bf", fontSize: 14 },
-  tabTextSelected: { color: "#f5a65b" },
   composerViewport: {
     height: 64,
     borderRadius: 32,
@@ -538,9 +568,6 @@ const ui = StyleSheet.create({
     backgroundColor: "#636d7d",
     alignSelf: "center",
     marginBottom: 18,
-  },
-  history: {
-    flex: 1,
   },
   pressed: { transform: [{ scale: 0.93 }] },
   send: {

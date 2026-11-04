@@ -1,3 +1,4 @@
+import { useUpdateStatus } from "./useUpdateStatus";
 import { useState } from "react";
 import { Pressable, Text } from "react-native";
 import * as Updates from "expo-updates";
@@ -6,6 +7,7 @@ import { panelStyles, darkPanelStyles } from "./panelStyles";
 type Phase = "idle" | "checking" | "ready" | "applying";
 
 export function UpdatePanel({ dark = false }: { dark?: boolean }) {
+  const update = useUpdateStatus();
   const styles = dark ? darkPanelStyles : panelStyles;
   const [phase, setPhase] = useState<Phase>("idle");
   const [message, setMessage] = useState<string | null>(null);
@@ -66,11 +68,11 @@ export function UpdatePanel({ dark = false }: { dark?: boolean }) {
           disabled={busy}
           style={[styles.button, busy && styles.disabled]}
           onPress={() => {
-            void (phase === "ready" ? apply() : check());
+            void (update.pending ? apply() : check());
           }}
         >
           <Text style={styles.buttonText}>
-            {busy ? "Please wait…" : phase === "ready" ? "Restart and apply" : "Check for updates"}
+            {busy ? "Please wait…" : update.pending ? "Restart and apply" : "Check for updates"}
           </Text>
         </Pressable>
       ) : (

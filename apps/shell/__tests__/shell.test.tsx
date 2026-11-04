@@ -15,9 +15,19 @@ jest.mock("@react-native-async-storage/async-storage", () =>
 );
 
 jest.mock("expo-updates", () => ({
+  __esModule: true,
   updateId: "11111111-1111-4111-8111-111111111111",
   runtimeVersion: "morph-sdk58-v2",
   isEnabled: false,
+  UpdateInfoType: { NEW: "new", ROLLBACK: "rollback" },
+  fetchUpdateAsync: jest.fn(async () => ({ isNew: true })),
+  reloadAsync: jest.fn(async () => {}),
+  checkForUpdateAsync: jest.fn(async () => ({ isAvailable: false })),
+  useUpdates: jest.fn(() => ({
+    currentlyRunning: { updateId: "11111111-1111-4111-8111-111111111111", isEmbeddedLaunch: true },
+    isUpdateAvailable: false,
+    isUpdatePending: false,
+  })),
   isEmbeddedLaunch: true,
   isEmergencyLaunch: false,
 }));
@@ -26,6 +36,18 @@ jest.mock("expo-updates", () => ({
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 afterEach(() => jest.restoreAllMocks());
+
+function renderedText(tree) {
+  const text = (node) =>
+    typeof node === "string"
+      ? node
+      : Array.isArray(node)
+        ? node.map(text).join(" ")
+        : node
+          ? text(node.children)
+          : "";
+  return text(tree.toJSON());
+}
 
 test("S0 mounts; unavailable backend never reports a queued or running request", async () => {
   let tree;
@@ -304,9 +326,8 @@ test("authenticated mobile request publishes and shows only its current durable 
     request: "Sayaç ekle",
   });
 
-  expect(JSON.stringify(tree.toJSON())).not.toContain("Updating your app…");
-  expect(tree.root.findByProps({ testID: "request-status" })).toBeTruthy();
-  expect(JSON.stringify(tree.toJSON())).toContain("Ready. Apply the update in Settings.");
+  expect(renderedText(tree)).not.toContain("Updating your app…");
+  expect(tree.root.findAllByProps({ testID: "request-status" })).toHaveLength(0);
   await act(async () => tree.unmount());
   fetchMock.mockClear();
 
@@ -319,9 +340,9 @@ test("authenticated mobile request publishes and shows only its current durable 
   });
 
   await act(async () => tree.root.findByProps({ testID: "morph-overlay" }).props.onPress());
-  expect(JSON.stringify(tree.toJSON())).toContain("Ready. Apply the update in Settings.");
-  expect(JSON.stringify(tree.toJSON())).not.toContain("Updating your app…");
-  expect(tree.root.findByProps({ testID: "request-status" })).toBeTruthy();
+  expect(tree.root.findAllByProps({ testID: "request-status" })).toHaveLength(0);
+  expect(renderedText(tree)).not.toContain("Updating your app…");
+  expect(tree.root.findAllByProps({ testID: "request-status" })).toHaveLength(0);
   expect(fetchMock).not.toHaveBeenCalled();
 
   await act(async () =>
@@ -370,8 +391,8 @@ test("an old saved request offline stays unverified and its backend can be corre
   });
 
   await act(async () => tree.root.findByProps({ testID: "morph-overlay" }).props.onPress());
-  expect(JSON.stringify(tree.toJSON())).toContain("Waiting for a connection…");
-  expect(JSON.stringify(tree.toJSON())).not.toContain("Çalışıyor…");
+  expect(renderedText(tree)).toContain("Waiting for a connection…");
+  expect(renderedText(tree)).not.toContain("Çalışıyor…");
   expect(tree.root.findByProps({ testID: "request-submit" }).props.disabled).toBe(true);
 
   await act(async () =>
@@ -381,7 +402,7 @@ test("an old saved request offline stays unverified and its backend can be corre
   const backend = tree.root.findByProps({ accessibilityLabel: "Backend HTTPS address" });
   expect(backend.props.editable).toBe(true);
   await act(async () => backend.props.onChangeText("https://new.example.invalid"));
-  expect(JSON.stringify(tree.toJSON())).toContain("Ready. Apply the update in Settings.");
+  expect(tree.root.findAllByProps({ testID: "request-status" })).toHaveLength(0);
   expect(fetchMock.mock.calls.every(([, options]) => options.method === "GET")).toBe(true);
 
   expect(JSON.parse(await AsyncStorage.getItem("morph.request.fixture-user"))).toMatchObject({
@@ -468,7 +489,7 @@ test("the composer replaces the current status instead of rendering event histor
   });
 
   await act(async () => tree.root.findByProps({ testID: "morph-overlay" }).props.onPress());
-  const rendered = JSON.stringify(tree.toJSON());
+  const rendered = renderedText(tree);
   expect(rendered).toContain("Updating your app…");
   expect(rendered).not.toContain("Request queued");
   expect(rendered).not.toContain("00:00:01");
@@ -568,7 +589,48 @@ test("version history reports read failures instead of claiming an empty history
   await act(async () => tree.root.findByProps({ testID: "morph-overlay" }).props.onPress());
   await act(async () => tree.root.findByProps({ testID: "request-settings" }).props.onPress());
   await act(async () => tree.root.findByProps({ accessibilityLabel: "Versions" }).props.onPress());
-  expect(JSON.stringify(tree.toJSON())).toContain("Unable to refresh versions.");
-  expect(JSON.stringify(tree.toJSON())).not.toContain("No versions yet.");
+  expect(renderedText(tree)).toContain("Unable to refresh versions.");
+  expect(renderedText(tree)).not.toContain("No versions yet.");
   await act(async () => tree.unmount());
+});
+
+test.each([
+  ["available", "new-update", true, false, "Update available"],
+  ["downloaded", "new-update", true, true, "Restart to apply"],
+  ["already running", "11111111-1111-4111-8111-111111111111", true, true, null],
+  ["up to date", "new-update", false, false, null],
+])("composer reflects native OTA state: %s", async (_, id, available, pending, message) => {
+  const updates = jest.requireMock("expo-updates");
+  const original = updates.useUpdates.getMockImplementation();
+  updates.isEnabled = true;
+  updates.fetchUpdateAsync.mockClear();
+  updates.reloadAsync.mockClear();
+  updates.useUpdates.mockReturnValue({
+    currentlyRunning: { updateId: "11111111-1111-4111-8111-111111111111" },
+    isUpdateAvailable: available,
+    isUpdatePending: pending,
+    availableUpdate: { type: "new", updateId: id },
+    downloadedUpdate: { type: "new", updateId: id },
+  });
+  let tree;
+  try {
+    await act(async () => {
+      tree = create(<Shell UserApp={() => <Text>fixture</Text>} />);
+    });
+    await act(async () => tree.root.findByProps({ testID: "morph-overlay" }).props.onPress());
+    if (message) {
+      expect(renderedText(tree)).toContain(message);
+      await act(async () =>
+        tree.root.findByProps({ accessibilityLabel: "Update app" }).props.onPress(),
+      );
+      expect(updates.fetchUpdateAsync).toHaveBeenCalledTimes(pending ? 0 : 1);
+      expect(updates.reloadAsync).toHaveBeenCalledTimes(1);
+    } else {
+      expect(tree.root.findAllByProps({ testID: "request-status" })).toHaveLength(0);
+    }
+  } finally {
+    if (tree) await act(async () => tree.unmount());
+    updates.isEnabled = false;
+    updates.useUpdates.mockImplementation(original);
+  }
 });

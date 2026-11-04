@@ -5,6 +5,7 @@ import {
   Platform,
   Pressable,
   ScrollView,
+  RefreshControl,
   StyleSheet,
   Text,
   View,
@@ -155,22 +156,20 @@ export function VersionHistory({
       testID="version-history"
       contentContainerStyle={styles.content}
       keyboardShouldPersistTaps="handled"
+      refreshControl={
+        owner ? (
+          <RefreshControl
+            refreshing={loading && revision > 0}
+            onRefresh={() => setRevision((value) => value + 1)}
+            tintColor="#f5a65b"
+          />
+        ) : undefined
+      }
     >
       <View style={styles.heading}>
-        <Text style={styles.title}>Version history</Text>
-        {owner ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Refresh versions"
-            disabled={loading}
-            onPress={() => setRevision((value) => value + 1)}
-            style={styles.refresh}
-          >
-            <Text style={styles.link}>Refresh</Text>
-          </Pressable>
-        ) : null}
+        <Text style={styles.title}>Your app, over time</Text>
+        <Text style={styles.description}>Every change, from idea to release.</Text>
       </View>
-      <Text style={styles.description}>Your changes and their publication status.</Text>
       {!Updates.isEnabled ? (
         <Text style={styles.deviceNote}>This device is running a development build.</Text>
       ) : null}
@@ -211,25 +210,24 @@ export function VersionHistory({
         return (
           <View key={version.id} testID={`version-${version.id}`} style={styles.row}>
             <View style={styles.rowTop}>
-              <Text style={styles.identifier}>#{version.id.slice(0, 8)}</Text>
               <View style={[styles.badge, styles[state.tone]]}>
                 <Text style={styles.badgeText}>{state.label}</Text>
               </View>
+              <Text style={styles.date}>
+                {Number.isNaN(date.getTime())
+                  ? ""
+                  : date.toLocaleString("en-US", {
+                      day: "numeric",
+                      month: "short",
+                      year: "numeric",
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })}
+                {version.operation === "republish" ? " · Republished" : ""}
+              </Text>
             </View>
             <Text numberOfLines={3} style={styles.summary}>
               {version.app_snapshots?.request_summary || "App version"}
-            </Text>
-            <Text style={styles.date}>
-              {Number.isNaN(date.getTime())
-                ? ""
-                : date.toLocaleString("en-US", {
-                    day: "numeric",
-                    month: "short",
-                    year: "numeric",
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })}
-              {version.operation === "republish" ? " · Republished" : ""}
             </Text>
           </View>
         );
@@ -250,8 +248,8 @@ export function VersionHistory({
 
 const styles = StyleSheet.create({
   content: { padding: 24, paddingBottom: 40 },
-  heading: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  title: { color: "#faf7f2", fontSize: 23, letterSpacing: -0.6 },
+  heading: { paddingBottom: 22, paddingTop: 2 },
+  title: { color: "#faf7f2", fontSize: 21, fontWeight: "500", letterSpacing: -0.5 },
   description: { color: "#abb2bf", fontSize: 13, lineHeight: 20, marginTop: 6 },
   deviceNote: { color: "#abb2bf", fontSize: 12, lineHeight: 18, marginTop: 14 },
   refresh: { minHeight: 44, justifyContent: "center", paddingHorizontal: 8 },
@@ -259,21 +257,20 @@ const styles = StyleSheet.create({
   empty: { paddingVertical: 32 },
   emptyTitle: { color: "#faf7f2", fontSize: 17 },
   errorText: { color: "#efb09e", fontSize: 13, lineHeight: 20, marginVertical: 20 },
-  row: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: "#444b58", paddingVertical: 20 },
+  row: { backgroundColor: "#30353e", borderRadius: 18, padding: 16, marginBottom: 12 },
   rowTop: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     marginBottom: 10,
   },
-  identifier: { color: "#abb2bf", fontSize: 12, fontVariant: ["tabular-nums"] },
-  badge: { paddingHorizontal: 9, paddingVertical: 5, borderRadius: 7 },
+  badge: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6 },
   badgeText: { color: "#faf7f2", fontSize: 11 },
   current: { backgroundColor: "#52614f" },
   neutral: { backgroundColor: "#353b46" },
   pending: { backgroundColor: "#655231" },
   error: { backgroundColor: "#78493e" },
-  summary: { color: "#faf7f2", fontSize: 16, lineHeight: 23 },
-  date: { color: "#abb2bf", fontSize: 11, marginTop: 10 },
+  summary: { color: "#faf7f2", fontSize: 15, lineHeight: 22 },
+  date: { color: "#abb2bf", fontSize: 10, flexShrink: 1, textAlign: "right", marginLeft: 10 },
   more: { minHeight: 48, alignItems: "center", justifyContent: "center" },
 });
