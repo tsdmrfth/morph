@@ -1,0 +1,215 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { containerArgs, decodeExport, dockerEnv, writeExport } from "../src/runner.ts";
+import { PROJECT_ID, sha256 } from "../src/common.ts";
+
+const bundle = "_expo/static/js/ios/test.hbc";
+
+function result(
+  metadata: unknown = {
+    version: 0,
+    bundler: "metro",
+    fileMetadata: { ios: { bundle, assets: [] } },
+  },
+) {
+  return {
+    nativeManifestHash: "a".repeat(64),
+    runtimeVersion: "v2",
+    projectId: PROJECT_ID,
+    channel: "production",
+    files: [
+      { path: "metadata.json", data: Buffer.from(JSON.stringify(metadata)).toString("base64") },
+      { path: bundle, data: Buffer.from("bundle-data").toString("base64") },
+      {
+        path: "app.config.js",
+        data: Buffer.from("throw new Error('must not cross')").toString("base64"),
+      },
+    ],
+  };
+}
+
+test("container config confines mounts, filesystem, privileges, env and resources", () => {
+  const args = containerArgs(
+    "morph-run-123",
+    "sha256:" + "a".repeat(64),
+    "morph-work-123",
+    "none",
+    {},
+    [{ source: "/tmp/staging", target: "/snapshot" }],
+    ["/runner/execute.mjs", "export", "ios"],
+  );
+
+  for (const flag of [
+    "--read-only",
+    "--cap-drop=ALL",
+    "--security-opt=no-new-privileges:true",
+    "--memory=4g",
+    "--pids-limit=128",
+  ]) {
+    assert.ok(args.includes(flag));
+  }
+
+  assert.equal(args[args.indexOf("--network") + 1], "none");
+  assert.ok(args.includes("HOME=/work/home"));
+  assert.ok(args.includes("type=bind,source=/tmp/staging,target=/snapshot,readonly"));
+
+  for (const forbidden of [
+    "--privileged",
+    "--pid=host",
+    "--network=host",
+    "docker.sock",
+    process.env.HOME!,
+  ]) {
+    assert.ok(!args.some((arg) => arg.includes(forbidden)));
+  }
+
+  assert.throws(
+    () =>
+      containerArgs(
+        "morph-run-123",
+        "image",
+        "morph-work-123",
+        "none",
+        { EXPO_TOKEN: "secret" },
+        [],
+        [],
+      ),
+    /private_env/,
+  );
+
+  assert.throws(() =>
+    containerArgs(
+      "morph-run-123",
+      "image",
+      "morph-work-123",
+      "none",
+      {},
+      [{ source: "/tmp/x,readonly=false", target: "/snapshot" }],
+      [],
+    ),
+  );
+
+  assert.throws(() =>
+    containerArgs(
+      "morph-run-123",
+      "image",
+      "morph-work-123",
+      "none",
+      {},
+      [{ source: "/", target: "/host" }],
+      [],
+    ),
+  );
+
+  assert.equal(dockerEnv().SUPABASE_SECRET_KEY, undefined);
+  assert.equal(dockerEnv().EXPO_TOKEN, undefined);
+});
+
+test("artifact boundary rejects path escapes, wrong targets and malformed payloads", () => {
+  const valid = result();
+
+  for (const path of [
+    "../outside",
+    "/etc/passwd",
+    "assets/../../home/token",
+    "assets\\token",
+    "assets//token",
+  ]) {
+    assert.throws(() =>
+      decodeExport({ ...valid, files: [...valid.files, { path, data: "" }] }, "ios", "v2"),
+    );
+
+    assert.throws(() =>
+      decodeExport(
+        result({
+          version: 0,
+          bundler: "metro",
+          fileMetadata: { ios: { bundle: path, assets: [] } },
+        }),
+        "ios",
+        "v2",
+      ),
+    );
+
+    assert.throws(() =>
+      decodeExport(
+        result({
+          version: 0,
+          bundler: "metro",
+          fileMetadata: { ios: { bundle, assets: [{ path, ext: "png" }] } },
+        }),
+        "ios",
+        "v2",
+      ),
+    );
+  }
+
+  for (const patch of [
+    { runtimeVersion: "wrong" },
+    { projectId: "other" },
+    { channel: "preview" },
+    { nativeManifestHash: "bad" },
+  ]) {
+    assert.throws(() => decodeExport({ ...valid, ...patch }, "ios", "v2"));
+  }
+
+  assert.throws(() =>
+    decodeExport({ ...valid, files: [...valid.files, valid.files[0]] }, "ios", "v2"),
+  );
+
+  assert.throws(() =>
+    decodeExport(
+      { ...valid, files: [{ path: "metadata.json", data: "!not-base64" }] },
+      "ios",
+      "v2",
+    ),
+  );
+
+  assert.throws(() =>
+    decodeExport(
+      result({
+        version: 0,
+        bundler: "metro",
+        fileMetadata: { ios: { bundle, assets: [] }, android: {} },
+      }),
+      "ios",
+      "v2",
+    ),
+  );
+});
+
+test("publisher receives reconstructed metadata and regular referenced bytes only", async () => {
+  const root = await mkdtemp(join(tmpdir(), "morph-artifacts-test-"));
+
+  try {
+    const decoded = decodeExport(
+      result({
+        version: 0,
+        bundler: "metro",
+        evil: "ignored",
+        fileMetadata: { ios: { bundle, assets: [], config: "/etc/passwd" } },
+      }),
+      "ios",
+      "v2",
+    );
+
+    assert.deepEqual([...decoded.files.keys()], [bundle, "metadata.json"]);
+    const manifest = await writeExport(root, decoded.files);
+    assert.equal(manifest.find((file) => file.path === bundle)?.sha256, sha256("bundle-data"));
+    const metadata = JSON.parse(await readFile(join(root, "metadata.json"), "utf8"));
+
+    assert.deepEqual(metadata, {
+      version: 0,
+      bundler: "metro",
+      fileMetadata: { ios: { bundle, assets: [] } },
+    });
+
+    await assert.rejects(readFile(join(root, "app.config.js")));
+    await assert.rejects(writeExport(root, decoded.files), /EEXIST/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

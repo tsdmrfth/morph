@@ -1,5 +1,23 @@
-# core/
+# Shell kaynakları ve S0
 
-`app-shell`'in gerçek kaynak kodu — `apps/shell`'in immutable çekirdeği, agent'ın asla göremediği kısım. `build-worker` bunu belirli bir git commit'ten checkout eder.
+- `shell/`: korunan React Native shell. Auth/session alanı, update istemcisi,
+  UserApp render error boundary ve floating overlay burada yaşar.
+- `user-app/`: S0 seed. Snapshot'a dönüşecek kaynak ağacının başlangıcıdır;
+  shell kaynaklarını içermez. `src/App.tsx` varsayılan export'u mount edilir.
+- `apps/shell`: bu iki workspace'i birleştiren Expo host'u ve native/EAS config.
 
-Faz 2'de S0 seed (boş ama çalışan bir user-app) burada versiyonlanmaya başlayacak. Bkz. `something-app-uygulama-plani.md` §3, §Faz 2.
+Metro, `expo/metro-config` ile monorepo'yu otomatik çözümler. Elle watchFolders
+veya nodeModulesPaths ayarı yok. pnpm'in izole kurulumunda Metro'nun Expo
+autolinking çözümlemesi kullanılır; Jest host bağımlılıklarını açıkça eşler.
+
+Bu düzen bir JS sandbox değildir. Boundary render hatalarını yakalar;
+başlangıç/import hataları ve sonsuz döngüler shell'i de etkileyebilir.
+
+Build worker sabit bir Git commit'inden `core/shell` ve Expo host/config'i almalı,
+`core/user-app` yerine seçilen tam snapshot'ı koymalı, kök lockfile ve native
+runtime sözleşmesini korumalıdır. Seed'in workspace devDependencies girdileri
+monorepo doğrulamasına aittir. Snapshot materialization ve bağımsız agent
+workspace'i sonraki fazdadır; bu dizin henüz Storage'da immutable snapshot değildir.
+
+Çalıştırma ve OTA kabul testi: [SETUP.md](../SETUP.md),
+[test kaydı](../docs/SHELL-TEST.md).

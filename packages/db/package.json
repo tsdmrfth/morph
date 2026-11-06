@@ -1,5 +1,5 @@
 {
-  "name": "@something-app/db",
+  "name": "@morph/db",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -14,8 +14,8 @@
     "@supabase/supabase-js": "^2.46.0"
   },
   "devDependencies": {
-    "@something-app/config-typescript": "workspace:*",
-    "@something-app/config-eslint": "workspace:*",
+    "@morph/config-typescript": "workspace:*",
+    "@morph/config-eslint": "workspace:*",
     "eslint": "^9.15.0",
     "@types/node": "^20.17.0",
     "typescript": "^5.7.0"

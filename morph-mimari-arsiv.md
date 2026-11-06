@@ -1,4 +1,4 @@
-# Sprout — Mimari Doküman
+# Morph — Mimari Doküman
 
 ## 1. Proje Özeti
 

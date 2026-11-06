@@ -1,5 +1,5 @@
 {
-  "name": "@something-app/validation",
+  "name": "@morph/validation",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -7,14 +7,17 @@
   "main": "./src/index.ts",
   "types": "./src/index.ts",
   "scripts": {
+    "test": "node --test test/*.test.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint ."
   },
   "devDependencies": {
-    "@something-app/config-typescript": "workspace:*",
-    "@something-app/config-eslint": "workspace:*",
-    "eslint": "^9.15.0",
+    "@morph/config-eslint": "workspace:*",
+    "@morph/config-typescript": "workspace:*",
     "@types/node": "^20.17.0",
-    "typescript": "^5.7.0"
+    "eslint": "^9.15.0"
+  },
+  "dependencies": {
+    "typescript": "5.9.3"
   }
 }

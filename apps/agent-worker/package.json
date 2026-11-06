@@ -1,18 +1,28 @@
 {
-  "name": "@something-app/agent-worker",
+  "name": "@morph/agent-worker",
   "version": "0.0.0",
   "private": true,
   "type": "module",
   "license": "UNLICENSED",
   "scripts": {
+    "test": "node --test test/*.test.ts",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "test:queue": "node --test test/queue.integration.ts"
   },
   "devDependencies": {
-    "@something-app/config-typescript": "workspace:*",
-    "@something-app/config-eslint": "workspace:*",
-    "eslint": "^9.15.0",
+    "@morph/config-eslint": "workspace:*",
+    "@morph/config-typescript": "workspace:*",
     "@types/node": "^20.17.0",
+    "eslint": "^9.15.0",
     "typescript": "^5.7.0"
+  },
+  "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "0.3.316",
+    "@morph/build-worker": "workspace:*",
+    "@morph/shell-api": "workspace:*",
+    "@morph/validation": "workspace:*",
+    "zod": "4.3.6",
+    "@morph/db": "workspace:*"
   }
 }

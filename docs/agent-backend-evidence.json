@@ -1,0 +1,83 @@
+{
+  "schemaVersion": 1,
+  "started": "2026-11-01T21:17:59.578Z",
+  "completed": "2026-11-01T21:23:18.638Z",
+  "node": "24.22.2",
+  "authMode": "subscription",
+  "temporaryOwnerSession": true,
+  "jobId": "304a824c-e01c-4b20-8add-932762607242",
+  "requestId": "e1fe225f-75b0-40bf-8e6a-46920b48131f",
+  "snapshotId": "b204eba3-9dd9-4cec-888d-885c153e665f",
+  "parentSnapshotId": "16c06b91-b746-42b2-9643-860699429b83",
+  "manifestHash": "6fdf291908c180401f7ab64c82a6beba942984d29ebdb1fc03aa959b23b8fd06",
+  "localManifestHash": "3657643fbbbdaaa99df94a4f1f2992615f45718d6db4a1145b8964dedeb6d2c3",
+  "attempts": [
+    {
+      "attempt": 1,
+      "model": "sonnet",
+      "outcome": "passed"
+    }
+  ],
+  "validation": {
+    "runnerImage": "sha256:05b2020787413441473f16140d23e5341231a78ccb3384a40679184c4e8c5f9c",
+    "nativeManifestHash": "454608676eeacb577272d204a2a7c8c21564c20a0af27fe1102ec8da90f16766",
+    "artifacts": [
+      {
+        "path": "_expo/static/js/ios/index-d291ecd09792fc90d69b2afd16a78594.hbc",
+        "sha256": "47153350488fd79fc77772c0e93d3d863b00a360ae6aa96a1bb60cd5485f9965",
+        "bytes": 2333832
+      },
+      {
+        "path": "metadata.json",
+        "sha256": "84b32d66879b0f2915a8aef2a3cdc4da63ac86642e15d6bf58e43a87e170eb4f",
+        "bytes": 142
+      }
+    ]
+  },
+  "easGroupUnchanged": "d17fa62c-aaa6-4b71-ad7c-05286052fd95",
+  "manifest": {
+    "schemaVersion": 1,
+    "snapshotId": "b204eba3-9dd9-4cec-888d-885c153e665f",
+    "userId": "daa7bf2a-7129-49ce-b623-c5ca386bb94c",
+    "parentSnapshotId": "16c06b91-b746-42b2-9643-860699429b83",
+    "baseShellCommit": "1110a4b59566544c10d3166e9caa54b242b94f8c",
+    "runtimeVersion": "morph-sdk58-v2",
+    "dependencyLockHash": "328bb54010f7bbd351e62f14075d0cb8980d7524985afaf59ecaa9122076e50c",
+    "sourceManifestHash": "61c2a6c8f91d1e5037f230f6790d19c9fcabe758cbf675ea03e3d0e867b9f511",
+    "sourceFiles": [
+      {
+        "path": "eslint.config.js",
+        "sha256": "7b549fedfe60d37f60d4825c0fb6d99a87141f74fa87eedb2beab081474685a8"
+      },
+      {
+        "path": "package.json",
+        "sha256": "77e67b0da199db8cc86c6d427b7e890488ae1495d141a25d19f8d94b704e22d1"
+      },
+      {
+        "path": "src/App.tsx",
+        "sha256": "50fa2bf0b964ba80ebe08c6e879567b2bd76e1896438e7d3d627f842c66466ae"
+      },
+      {
+        "path": "tsconfig.json",
+        "sha256": "e3acdabcc99897a4f576a3ca4ecad8bc5eccc43324b2eaffb1d1745dcef0a972"
+      }
+    ],
+    "status": "valid",
+    "requestSummary": "S0 ekranına sayaç ekle"
+  },
+  "hostedWrites": true,
+  "published": false,
+  "deployed": false,
+  "readback": {
+    "completed": "2026-11-01T21:23:47.981Z",
+    "requestSucceeded": true,
+    "jobSucceeded": true,
+    "parentInputsUnchanged": true,
+    "childSourceChanged": true,
+    "fullHostedHashesVerified": true,
+    "localHashesVerified": true,
+    "duplicateCreateOnlyRejected": true,
+    "duplicateStatusCode": 409,
+    "childBuildCount": 0
+  }
+}

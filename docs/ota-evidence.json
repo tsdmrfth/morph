@@ -1,0 +1,120 @@
+{
+  "sourceCommit": "c2296a1b7270a1cd42812c1d6a8c5fa41001520c",
+  "workingTreeDirty": true,
+  "baselineFiles": {
+    "apps/shell/app.config.ts": "83faa710a8c259ca70bf9262fcde86801ec837e18369283b7b3d7424a90617a1",
+    "apps/shell/metro.config.cjs": "bb777a732716832ebe0727b9df22476c67b266612ff8f84a142220603c8934f7",
+    "apps/shell/package.json": "34a04b1453d1f9a46bd001ff26467f490f2f5d568d65f1a266f327ae97bbf2a1",
+    "apps/shell/src/index.tsx": "2c4e178294602469d3d5a5f064b953ca7635724a214bd2df9b3b6e3f547cddf9",
+    "core/shell/eslint.config.js": "a2ab7fb6310cd7517e6a56cbc5437cc067d33e949474355c34a42bc5a3195cb4",
+    "core/shell/package.json": "fdc1ba062787375e95afec859910a3cd9ad9be88d88391f5266a3dcd670f0c87",
+    "core/shell/src/RequestOverlay.tsx": "9b426635cf287e554ed499235dda57ed46fe681501e51e5c4f671bde543721ed",
+    "core/shell/src/Shell.tsx": "9240b7a9eb1ba5c2e294f009796d381ab9143589c051ab20c70603540a067d12",
+    "core/shell/src/UpdatePanel.tsx": "d9ef623661e3f513d3d749a01af8484f4ebbd957d2cfc717ecacac0f9fb5a911",
+    "core/shell/src/UserAppBoundary.tsx": "797efd0c0c964c12f6028f0c8dac38ead14eeacc9064880340f034feb7b4b0f6",
+    "core/shell/src/panelStyles.ts": "7397df26034513782019e26582a4efd04ad3593878badca61e9391c61a34ea0d",
+    "core/shell/tsconfig.json": "a0f116eb2ca681abceba1b6c070133f83b3e20f9d963d0a094f66176719fe283",
+    "core/user-app/eslint.config.js": "a2ab7fb6310cd7517e6a56cbc5437cc067d33e949474355c34a42bc5a3195cb4",
+    "core/user-app/package.json": "991d058111de417a814fe6fbbd5e5df02f11cc7d661696916966120befadff76",
+    "core/user-app/src/App.tsx": "2a0392407f027036e8ef0d7388bf85293f1f5cf1475697de85407bf0c2da5d24",
+    "core/user-app/tsconfig.json": "f2326dd3fd7df9202a99c44a0e216c3d698a6f9364c422ad5e7c891dd2947884",
+    "pnpm-lock.yaml": "a635e69b682fdedfedbf805da1792da287a4129864257382b0ad3f75b22a0267"
+  },
+  "note": "Manual working-tree fixture; not an immutable committed shell revision. Commit before worker reproducibility acceptance.",
+  "s1AppSha256": "fe7e7d4798387c971faccb053f95d2ef02ce36637d3148b9f302cf85264cdb0a",
+  "s1Changes": {
+    "label": "SPROUT / S1",
+    "title": "İlk OTA güncellemen hazır."
+  },
+  "project": "@tsdmrfth/sprout-shell",
+  "projectId": "72d774ad-312d-44da-8452-5d04f32659e6",
+  "channel": "production",
+  "easBranch": "production-mvp",
+  "runtimeVersion": "sprout-sdk58-v1",
+  "platform": "ios",
+  "device": "iPhone SE (3rd generation), iOS 26.5",
+  "embeddedUpdateId": "b59001c9-d454-40b5-89fc-97bab5b5894d",
+  "s0": {
+    "id": "01a19262-6deb-7164-a67b-a0a41f74dc74",
+    "group": "375641f5-e044-40a8-ac71-a29a168f192b",
+    "createdAt": "2026-10-31T14:34:46.635Z",
+    "platform": "ios",
+    "message": "S0 manual acceptance baseline",
+    "gitCommitHash": "c2296a1b7270a1cd42812c1d6a8c5fa41001520c"
+  },
+  "s1": {
+    "id": "01a1926b-ec6f-7a9e-9fdb-765bede99b6b",
+    "group": "7e9caa66-5d14-470d-8caa-e1dc2ca8c883",
+    "createdAt": "2026-10-31T14:45:08.847Z",
+    "platform": "ios",
+    "message": "S1 visible screen change acceptance",
+    "gitCommitHash": "c2296a1b7270a1cd42812c1d6a8c5fa41001520c"
+  },
+  "controlledRenderFailure": {
+    "id": "01a1926d-db36-7f3e-8464-33830a066bfe",
+    "group": "7175631b-82d0-4e95-bf47-26e3b1d18729",
+    "createdAt": "2026-10-31T14:47:15.510Z",
+    "platform": "ios",
+    "message": "S1 controlled UserApp render failure acceptance",
+    "gitCommitHash": "c2296a1b7270a1cd42812c1d6a8c5fa41001520c",
+    "environmentOverride": {
+      "EXPO_PUBLIC_SPROUT_TEST_CRASH": "1"
+    }
+  },
+  "republish": {
+    "id": "01a1926e-d3cc-72e5-af02-3d3f283e61e1",
+    "group": "7cde0d4f-0a80-4b21-b9fd-0f6d0ce06d43",
+    "createdAt": "2026-10-31T14:48:19.148Z",
+    "platform": "ios",
+    "message": "Manual rollback to verified S1",
+    "gitCommitHash": "c2296a1b7270a1cd42812c1d6a8c5fa41001520c",
+    "sourceGroup": "7e9caa66-5d14-470d-8caa-e1dc2ca8c883"
+  },
+  "observedUi": {
+    "s0": "Bir fikirle başla.",
+    "s1": "İlk OTA güncellemen hazır.",
+    "controlledRenderFailure": "Uygulama açılamadı; Sprout panel remained accessible",
+    "afterRepublish": "İlk OTA güncellemen hazır.",
+    "runningRepublishId": "01a1926e-d3cc-72e5-af02-3d3f283e61e1",
+    "coldRestartsAfterRepublish": 2,
+    "firstColdRestart": "render fallback; background NewUpdateLoaded",
+    "secondColdRestart": "S1 screen and new republish update ID; embedded=false; emergency=false"
+  },
+  "finalFiles": {
+    "apps/shell/app.config.ts": "fc49c63172fc957ac7281c8959dcd1b7ffbb69f03167617a5259554560fc9602",
+    "apps/shell/metro.config.cjs": "bb777a732716832ebe0727b9df22476c67b266612ff8f84a142220603c8934f7",
+    "apps/shell/package.json": "8296cfb5a59d34f0e9f259f8fc285fb69ba551ab1689dea970815c03cfcdc44e",
+    "apps/shell/src/index.tsx": "2c4e178294602469d3d5a5f064b953ca7635724a214bd2df9b3b6e3f547cddf9",
+    "core/shell/eslint.config.js": "a2ab7fb6310cd7517e6a56cbc5437cc067d33e949474355c34a42bc5a3195cb4",
+    "core/shell/package.json": "faf371ae275e6796fa30a9a89623a2a394db0f3a04d7368c0fb157d26c046fd2",
+    "core/shell/src/RequestOverlay.tsx": "9b426635cf287e554ed499235dda57ed46fe681501e51e5c4f671bde543721ed",
+    "core/shell/src/Shell.tsx": "9240b7a9eb1ba5c2e294f009796d381ab9143589c051ab20c70603540a067d12",
+    "core/shell/src/UpdatePanel.tsx": "d9ef623661e3f513d3d749a01af8484f4ebbd957d2cfc717ecacac0f9fb5a911",
+    "core/shell/src/UserAppBoundary.tsx": "797efd0c0c964c12f6028f0c8dac38ead14eeacc9064880340f034feb7b4b0f6",
+    "core/shell/src/panelStyles.ts": "7397df26034513782019e26582a4efd04ad3593878badca61e9391c61a34ea0d",
+    "core/shell/tsconfig.json": "a0f116eb2ca681abceba1b6c070133f83b3e20f9d963d0a094f66176719fe283",
+    "core/user-app/eslint.config.js": "a2ab7fb6310cd7517e6a56cbc5437cc067d33e949474355c34a42bc5a3195cb4",
+    "core/user-app/package.json": "485da3358215ce9aa90ca2a162611c6f3f5e4b9bf4ecefb610a4bfd84ea1f5aa",
+    "core/user-app/src/App.tsx": "2a0392407f027036e8ef0d7388bf85293f1f5cf1475697de85407bf0c2da5d24",
+    "core/user-app/tsconfig.json": "f2326dd3fd7df9202a99c44a0e216c3d698a6f9364c422ad5e7c891dd2947884",
+    "pnpm-lock.yaml": "a4a55ab8d9a01546d227759d40340700c1f3ad7bc2970aff6e1a543b525c9e25"
+  },
+  "finalSourceNote": "S0 seed restored locally. EAS production and simulator intentionally remain on republished verified S1. Final dev-tool lockfile includes TypeScript 6 and the documented peer compatibility rule; acceptance publishes used the baseline lockfile hash.",
+  "nativeUpdateLaunchCounters": [
+    {
+      "idHex": "B59001C9D45440B589FC97BAB5B5894D",
+      "successfulLaunches": 1,
+      "failedLaunches": 0
+    },
+    {
+      "idHex": "01A1926DDB367F3E846433830A066BFE",
+      "successfulLaunches": 2,
+      "failedLaunches": 0
+    },
+    {
+      "idHex": "01A1926ED3CC72E5AF023D3F283E61E1",
+      "successfulLaunches": 1,
+      "failedLaunches": 0
+    }
+  ]
+}

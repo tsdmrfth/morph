@@ -10,3 +10,9 @@ build/
 .DS_Store
 supabase/.branches/
 supabase/.temp/
+coverage/
+apps/shell/ios/
+apps/shell/android/
+.pnpm-store/
+.runner-tmp/
+.morph/

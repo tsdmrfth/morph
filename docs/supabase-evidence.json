@@ -1,0 +1,114 @@
+{
+  "projectRef": "jvvejdvrgmtttfqwvulj",
+  "checks": [
+    "user 1: password login",
+    "user 1: server identity",
+    "user 2: password login",
+    "user 2: server identity",
+    "user 1: user_apps owner isolation",
+    "user 1: app_snapshots owner isolation",
+    "user 1: builds owner isolation",
+    "user 1: jobs owner isolation",
+    "user 2: user_apps owner isolation",
+    "user 2: app_snapshots owner isolation",
+    "user 2: builds owner isolation",
+    "user 2: jobs owner isolation",
+    "client job writes denied",
+    "anonymous database reads denied",
+    "snapshot bucket private",
+    "authenticated source download denied",
+    "anonymous source download denied",
+    "client source upload denied",
+    "session refresh",
+    "signed-out refresh token revoked"
+  ],
+  "fixturesRemoved": 2,
+  "emailsSent": 0,
+  "structure": {
+    "bucket": {
+      "id": "snapshot_blobs",
+      "public": false
+    },
+    "policies": [
+      {
+        "command": "SELECT",
+        "roles": [
+          "authenticated"
+        ],
+        "table": "user_apps"
+      },
+      {
+        "command": "SELECT",
+        "roles": [
+          "authenticated"
+        ],
+        "table": "app_snapshots"
+      },
+      {
+        "command": "SELECT",
+        "roles": [
+          "authenticated"
+        ],
+        "table": "builds"
+      },
+      {
+        "command": "SELECT",
+        "roles": [
+          "authenticated"
+        ],
+        "table": "jobs"
+      }
+    ],
+    "rls": [
+      {
+        "enabled": true,
+        "table": "app_snapshots"
+      },
+      {
+        "enabled": true,
+        "table": "builds"
+      },
+      {
+        "enabled": true,
+        "table": "jobs"
+      },
+      {
+        "enabled": true,
+        "table": "user_apps"
+      }
+    ]
+  },
+  "runtime": "morph-sdk58-v2",
+  "shellTests": 6,
+  "nativeAuth": {
+    "releaseBuild": "passed: 0 errors, 2 CLI warnings",
+    "bundleIdentifier": "com.morph.shell",
+    "platform": "iPhone SE (3rd generation), iOS 26.5 simulator",
+    "runtime": "morph-sdk58-v2",
+    "installed": true,
+    "loginPersistenceSignoutUiTest": "pending",
+    "blocker": "CUA native pipe startup failed after app selection, inventory and kernel reset",
+    "nativeFixtureRemoved": true,
+    "launchCounters": [
+      {
+        "runtime": "morph-sdk58-v2",
+        "successfulLaunches": 2,
+        "failedLaunches": 0
+      }
+    ]
+  },
+  "migrationsUpToDate": true,
+  "leftoverServiceSmokeAccounts": 0,
+  "monorepoChecks": {
+    "passed": 24,
+    "cacheUsed": 0
+  },
+  "sdkDependencyCheck": "passed",
+  "peerDependencyCheck": "passed",
+  "publicEnvironment": "local gitignored env and Morph EAS production; URL and public key only",
+  "finalHermesExports": {
+    "ios": "index-37d7c95aad104c20daa6fc7d1907517f.hbc",
+    "android": "index-61bf83d3eb726a209d70874a25f05fb2.hbc"
+  },
+  "leftoverTemporaryAccountsAfterAllTests": 0
+}

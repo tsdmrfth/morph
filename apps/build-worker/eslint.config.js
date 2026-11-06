@@ -1,3 +1,8 @@
-import config from "@something-app/config-eslint";
+import config from "@morph/config-eslint";
 
-export default config;
+export default [
+  ...config,
+  {
+    rules: { "turbo/no-undeclared-env-vars": ["error", { allowList: ["PATH", "HOME", "TMPDIR"] }] },
+  },
+];

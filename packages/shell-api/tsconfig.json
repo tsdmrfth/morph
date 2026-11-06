@@ -1,5 +1,5 @@
 {
-  "extends": "@something-app/config-typescript/base.json",
+  "extends": "@morph/config-typescript/base.json",
   "compilerOptions": {
     "rootDir": "src",
     "outDir": "dist"

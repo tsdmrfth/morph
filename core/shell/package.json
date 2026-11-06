@@ -1,0 +1,35 @@
+{
+  "name": "@morph/shell-core",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/Shell.tsx",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint ."
+  },
+  "peerDependencies": {
+    "react": "19.3.0",
+    "react-native": "0.88.1"
+  },
+  "devDependencies": {
+    "@morph/config-eslint": "workspace:*",
+    "@morph/config-typescript": "workspace:*",
+    "@types/react": "~19.3.0",
+    "eslint": "^9.15.0",
+    "typescript": "~6.0.3"
+  },
+  "dependencies": {
+    "@react-native-async-storage/async-storage": "2.2.0",
+    "@supabase/supabase-js": "^2.46.0",
+    "expo-constants": "~58.0.14",
+    "expo-updates": "~58.0.20",
+    "react-native-safe-area-context": "~5.10.1",
+    "react-native-svg": "15.16.0",
+    "react-native-url-polyfill": "^3.0.0"
+  },
+  "exports": {
+    ".": "./src/Shell.tsx",
+    "./mobileAuth": "./src/mobileAuth.ts"
+  }
+}

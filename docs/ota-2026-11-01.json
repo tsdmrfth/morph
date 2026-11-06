@@ -1,0 +1,48 @@
+{
+  "projectId": "700796af-417d-4d13-8ee2-f34cfe4f825c",
+  "channel": "production",
+  "branch": "production",
+  "runtime": "morph-sdk58-v2",
+  "gitCommit": "c2296a1b7270a1cd42812c1d6a8c5fa41001520c",
+  "workingTreeDirty": true,
+  "sourceFiles": {
+    "apps/shell/app.config.ts": "bfe548f7d23a7485c4520459fa98a44a3cc311b16272ed6fb1596e3dfa4c8691",
+    "apps/shell/package.json": "dbb413227e76631cf5c1872faa617ec6354ffba05d31de617be19d56bf7b249d",
+    "apps/shell/src/index.tsx": "a3a856bb87c7dbfeea2795f52f7344208c35603349ca654202f907d317b7f87d",
+    "core/shell/package.json": "bdb0e7fe36707bfcdbda9e00fe4f104bb8495f524410203670fb7c6d439b0fe2",
+    "core/shell/src/AuthPanel.tsx": "46b130467d38e4a86c3daf3321da9f6a70b77ff69e8fac7df3bdab6b73207603",
+    "core/shell/src/AuthProvider.tsx": "453ec768fcb065e1298acef7052b033d8d63294d41607aa37125f7e8fd059b17",
+    "core/shell/src/RequestOverlay.tsx": "78e3256a9aeff427d80775db348edc497874771fd4efe3fda595c1a3b8f67de3",
+    "core/shell/src/Shell.tsx": "22dfaa11b5e0f12e136afcc4313c76d600b0e03e43d9b6f7082ed320edb2d20a",
+    "core/shell/src/UpdatePanel.tsx": "d9ef623661e3f513d3d749a01af8484f4ebbd957d2cfc717ecacac0f9fb5a911",
+    "core/shell/src/UserAppBoundary.tsx": "e3e142ef6cf155ea7131f9427c9339d6f50dac1ffaf5af51deeafa68bc2077d9",
+    "core/shell/src/mobileAuth.ts": "054cd73308a9d9387d50fd3cbb7acadc1fc1a21963268b48e4f2ea68c0b805ef",
+    "core/shell/src/panelStyles.ts": "7397df26034513782019e26582a4efd04ad3593878badca61e9391c61a34ea0d",
+    "core/user-app/package.json": "77e67b0da199db8cc86c6d427b7e890488ae1495d141a25d19f8d94b704e22d1",
+    "core/user-app/src/App.tsx": "7a75786800ee4552bbee3260d61a50fac4444e1eb9c12ba69c913c5713109ca1",
+    "pnpm-lock.yaml": "328bb54010f7bbd351e62f14075d0cb8980d7524985afaf59ecaa9122076e50c"
+  },
+  "release": {
+    "id": "01a193f9-c9ef-7f90-874b-b6362c4a9c09",
+    "group": "096a7aee-47f2-4649-bfd9-30f6c25e5eda",
+    "branch": "production",
+    "runtimeVersion": "morph-sdk58-v2",
+    "platform": "ios",
+    "createdAt": "2026-10-31T21:59:43.343Z",
+    "message": "Morph: user-requested small screen change (2026-11-01)"
+  },
+  "publishedAtIstanbul": "2026-11-01T00:59:43.343000+03:00",
+  "channelVerified": true,
+  "checks": {
+    "typecheck": "3 workspaces passed",
+    "lint": "3 workspaces passed",
+    "shellTests": 6,
+    "iosExport": "passed"
+  },
+  "deviceApplied": "User confirmed OTA applied and worked correctly on 2026-11-01 (Europe/Istanbul).",
+  "previousMorphGroups": [],
+  "fixtureOverride": {
+    "EXPO_PUBLIC_MORPH_TEST_CRASH": "0"
+  },
+  "deviceVerificationSource": "User report; agent UI verification was not performed."
+}

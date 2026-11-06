@@ -1,16 +1,25 @@
 {
-  "name": "@something-app/build-worker",
+  "name": "@morph/build-worker",
   "version": "0.0.0",
   "private": true,
   "type": "module",
   "license": "UNLICENSED",
   "scripts": {
+    "start": "node src/index.ts poll",
+    "worker": "node src/index.ts",
+    "test": "node --test test/*.test.ts",
+    "test:runner": "node --test test/runner.integration.ts",
+    "test:validation": "node --test test/validation.integration.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint ."
   },
+  "dependencies": {
+    "@morph/db": "workspace:*",
+    "@supabase/supabase-js": "^2.46.0"
+  },
   "devDependencies": {
-    "@something-app/config-typescript": "workspace:*",
-    "@something-app/config-eslint": "workspace:*",
+    "@morph/config-typescript": "workspace:*",
+    "@morph/config-eslint": "workspace:*",
     "eslint": "^9.15.0",
     "@types/node": "^20.17.0",
     "typescript": "^5.7.0"
