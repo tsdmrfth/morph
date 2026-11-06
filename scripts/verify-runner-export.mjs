@@ -7,7 +7,7 @@ import { gitBlob } from "../apps/build-worker/src/snapshots.ts";
 import { prepareExport } from "../apps/build-worker/src/materialize.ts";
 
 const repo = fileURLToPath(new URL("../", import.meta.url));
-const inventory = prepareS0("1110a4b", repo);
+const inventory = prepareS0(process.argv[2] || "HEAD", repo);
 
 const snapshot = {
   row: {

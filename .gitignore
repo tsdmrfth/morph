@@ -16,3 +16,10 @@ apps/shell/android/
 .pnpm-store/
 .runner-tmp/
 .morph/
+
+# Local acceptance output and credentials
+/evidence/
+*.pem
+*.p12
+*.p8
+*.mobileprovision
