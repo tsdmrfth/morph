@@ -27,5 +27,6 @@
     "prettier": "3.9.10",
     "turbo": "^2.3.0",
     "typescript": "^5.7.0"
-  }
+  },
+  "description": "Build and evolve mobile apps through natural language, with an Expo shell, scoped AI agents, immutable snapshots, and OTA updates."
 }

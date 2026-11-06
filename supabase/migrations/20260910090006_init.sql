@@ -1,4 +1,4 @@
--- Faz 1 şeması: morph-uygulama-plani.md §4
+-- Initial application schema.
 
 create table user_apps (
   user_id uuid primary key references auth.users (id) on delete cascade,

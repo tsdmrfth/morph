@@ -61,7 +61,7 @@ try {
     ids.push(created.user.id);
   }
 
-  const inventory = prepareS0("1110a4b", root);
+  const inventory = prepareS0(process.argv[2] || "HEAD", root);
   snapshot = await storeS0(admin, root, inventory, ids[0]);
   const base = `snapshots/${ids[0]}/${snapshot.id}`;
 
