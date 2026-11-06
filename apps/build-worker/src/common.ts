@@ -48,6 +48,23 @@ export function result<T>(response: {
   return response.data;
 }
 
+/** Keeps a running job's lease fresh. Failures are ignored: an expired lease is the recovery path. */
+export function startHeartbeat(client: Client, jobId: string, workerId: string, everyMs = 60_000) {
+  const timer = setInterval(() => {
+    void (async () => {
+      try {
+        await client.rpc("heartbeat_job", { p_job_id: jobId, p_worker_id: workerId });
+      } catch {
+        /* lease expiry is the recovery path */
+      }
+    })();
+  }, everyMs);
+
+  timer.unref();
+
+  return () => clearInterval(timer);
+}
+
 export function json(value: unknown): Json {
   return JSON.parse(JSON.stringify(value)) as Json;
 }

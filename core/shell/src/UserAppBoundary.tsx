@@ -27,8 +27,8 @@ export class UserAppBoundary extends Component<Props, { failed: boolean }> {
           Unable to open the app
         </Text>
         <Text style={styles.body}>
-          Something went wrong in your app. You can still use the Morph panel. An administrator can
-          restore a previous version through EAS.
+          Something went wrong in your app. You can still use the Morph panel to describe the
+          problem and ask for a fix.
         </Text>
         <Pressable
           accessibilityRole="button"

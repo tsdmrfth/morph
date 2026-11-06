@@ -35,6 +35,8 @@ export function editablePath(path: string): boolean {
   return sourcePath(path) && /^src\/.+\.(tsx?|json)$/.test(path) && !path.endsWith(".d.ts");
 }
 
+const REFLECTION_NAMES = new Set(["constructor", "prototype", "__proto__"]);
+
 /** Conservative source policy, not a JavaScript security sandbox. Execution stays in Docker. */
 export function validateSources(files: Source[], baseline: Source[], shellApi = false): Issue[] {
   const issues: Issue[] = [];
@@ -180,6 +182,42 @@ export function validateSources(files: Source[], baseline: Source[], shellApi = 
         add(file.path, "forbidden_runtime_access");
       }
 
+      // Reflection and computed access reach Function/global objects without a denied identifier.
+      if (
+        (ts.isPropertyAccessExpression(node) || ts.isPropertyAssignment(node)) &&
+        ts.isIdentifier(node.name) &&
+        REFLECTION_NAMES.has(node.name.text)
+      ) {
+        add(file.path, "forbidden_runtime_access");
+      }
+
+      if (
+        ts.isElementAccessExpression(node) &&
+        !ts.isNumericLiteral(node.argumentExpression) &&
+        !ts.isIdentifier(node.argumentExpression)
+      ) {
+        add(file.path, "computed_access_not_allowed");
+      }
+
+      if (
+        (ts.isStringLiteralLike(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node)) &&
+        REFLECTION_NAMES.has(node.text)
+      ) {
+        add(file.path, "forbidden_runtime_access");
+      }
+
+      if (
+        ts.isImportClause(node) &&
+        ts.isImportDeclaration(node.parent) &&
+        ts.isStringLiteral(node.parent.moduleSpecifier) &&
+        node.parent.moduleSpecifier.text === "react-native" &&
+        !node.isTypeOnly &&
+        (node.name || (node.namedBindings && ts.isNamespaceImport(node.namedBindings)))
+      ) {
+        // Namespace/default objects allow property lookups the identifier list cannot see.
+        add(file.path, "namespace_import_not_allowed");
+      }
+
       if (ts.isIdentifier(node) && node.text === "process") {
         const expression = node.parent.parent;
 
@@ -192,6 +230,22 @@ export function validateSources(files: Source[], baseline: Source[], shellApi = 
     }
 
     visit(ast);
+
+    // The user app is evaluated when the shell loads it; module-scope control flow can
+    // throw or hang before any error boundary exists.
+    for (const statement of ast.statements) {
+      if (
+        ts.isThrowStatement(statement) ||
+        ts.isIterationStatement(statement, false) ||
+        ts.isTryStatement(statement) ||
+        ts.isIfStatement(statement) ||
+        ts.isSwitchStatement(statement) ||
+        ts.isLabeledStatement(statement) ||
+        ts.isBlock(statement)
+      ) {
+        add(file.path, "module_scope_control_flow");
+      }
+    }
   }
 
   if (total > MAX_SOURCE_BYTES) {

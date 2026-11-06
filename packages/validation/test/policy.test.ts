@@ -67,6 +67,29 @@ test("AST checks reject native, remote, dynamic and runtime escapes", () => {
   }
 });
 
+test("reflection, computed access and module-scope control flow are rejected", () => {
+  for (const text of [
+    'export const x = ([] as unknown[]).constructor.constructor("return this")()',
+    "export const x = function () {}.constructor",
+    'import * as RN from "react-native"; export const x = RN["NativeModules"]',
+    'import RN from "react-native"; export const x = RN',
+    'export const k = "constructor"',
+    'export const x = {}["con" + "structor"]',
+    'throw new Error("boot")',
+    "while (true) {}",
+  ]) {
+    assert.ok(validateSources([source(text), baseline[1]!], baseline).length, text);
+  }
+
+  assert.deepEqual(
+    validateSources(
+      [source("export default function App() { const a = [1]; return a[0]; }"), baseline[1]!],
+      baseline,
+    ),
+    [],
+  );
+});
+
 test("relative imports must resolve within the complete src tree", () => {
   const files = [
     source('import { value } from "./value"; export default () => value;'),

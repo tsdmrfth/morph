@@ -77,7 +77,8 @@ try {
 
   if (command === "serve") {
     const server = backendServer({ client, head, allowPublish: env.MORPH_ALLOW_PUBLISH === "1" });
-    server.requestTimeout = 15000;
+    // Must outlast the EAS channel:view call made while handling /requests.
+    server.requestTimeout = 90000;
     server.headersTimeout = 10000;
     server.listen(Number(env.PORT ?? 3000), "127.0.0.1");
     trace("backend_listening");

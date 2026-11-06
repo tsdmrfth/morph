@@ -79,10 +79,15 @@ export function backendHandler({ client, head, allowPublish = false }: IntakeOpt
                 "runtimeVersion",
                 "updateGroupId",
                 "updateId",
+                "embedded",
                 "publish",
               ].includes(key),
             ) &&
-            (typeof body.updateGroupId === "string") !== (typeof body.updateId === "string") &&
+            [body.updateGroupId, body.updateId, body.embedded].filter((v) => v !== undefined)
+              .length === 1 &&
+            (body.updateGroupId === undefined || typeof body.updateGroupId === "string") &&
+            (body.updateId === undefined || typeof body.updateId === "string") &&
+            (body.embedded === undefined || body.embedded === true) &&
             (body.publish === undefined || typeof body.publish === "boolean") &&
             typeof body.request === "string" &&
             body.request.trim() &&
@@ -93,7 +98,9 @@ export function backendHandler({ client, head, allowPublish = false }: IntakeOpt
           "invalid_request",
         );
 
-        uuid((body.updateGroupId ?? body.updateId) as string);
+        if (!body.embedded) {
+          uuid((body.updateGroupId ?? body.updateId) as string);
+        }
 
         if (body.publish && !allowPublish) {
           return reply({ error: "publishing_disabled" }, 403);
@@ -124,18 +131,36 @@ export function backendHandler({ client, head, allowPublish = false }: IntakeOpt
           return reply({ error: "device_update_required" }, 409);
         }
 
-        const id = result(
-          await client.rpc("enqueue_agent_request", {
-            p_user_id: userId,
-            p_group_id: current.group,
-            p_runtime: body.runtimeVersion,
-            p_platform: body.platform as string,
-            p_request: body.request,
-            ...(body.publish ? { p_publish: true } : {}),
-          }),
-        );
+        // An embedded launch has no update identity. The request is based on the user's own
+        // mapped channel head; enqueue_agent_request still requires that head to be theirs.
+        const enqueue = await client.rpc("enqueue_agent_request", {
+          p_user_id: userId,
+          p_group_id: current.group,
+          p_runtime: body.runtimeVersion,
+          p_platform: body.platform as string,
+          p_request: body.request,
+          ...(body.publish ? { p_publish: true } : {}),
+        });
 
-        return reply({ requestId: id }, 202);
+        if (enqueue.error) {
+          // A lost 202 leaves the request running. Let the retrying client re-attach to it.
+          if (/pipeline_busy/.test(enqueue.error.message ?? "")) {
+            const open = result(
+              await client
+                .from("agent_requests")
+                .select("id")
+                .eq("user_id", userId)
+                .in("status", ["queued", "running", "publishing", "reconcile_required"])
+                .maybeSingle(),
+            );
+
+            return reply({ error: "pipeline_busy", ...(open ? { requestId: open.id } : {}) }, 409);
+          }
+
+          throw new Error("pipeline_unavailable");
+        }
+
+        return reply({ requestId: enqueue.data }, 202);
       }
 
       if (request.method === "GET" && /^\/requests\/[a-f0-9-]+\/events$/i.test(path)) {
