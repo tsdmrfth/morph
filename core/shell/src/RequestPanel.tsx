@@ -188,8 +188,16 @@ export function RequestPanel({
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(
-          data.error === "device_update_required" ? "device_update_required" : "request_failed",
+        throw Object.assign(
+          new Error(
+            data.error === "device_update_required" ? "device_update_required" : "request_failed",
+          ),
+          {
+            busyRequestId:
+              data.error === "pipeline_busy" && typeof data.requestId === "string"
+                ? data.requestId
+                : undefined,
+          },
         );
       }
 
@@ -265,16 +273,26 @@ export function RequestPanel({
     setConnectionError(false);
 
     try {
-      if (!Updates.updateId || !Updates.runtimeVersion || Platform.OS !== "ios") {
+      if (!Updates.runtimeVersion || (Platform.OS !== "ios" && Platform.OS !== "android")) {
         throw new Error("release_required");
       }
 
+      // An embedded/emergency launch has no update id; it repairs from the user's channel head.
       const result = await call("/requests", {
         request: draft,
-        updateId: Updates.updateId,
+        ...(Updates.updateId ? { updateId: Updates.updateId } : { embedded: true }),
         runtimeVersion: Updates.runtimeVersion,
         platform: Platform.OS,
         publish: true,
+      }).catch((error: unknown) => {
+        // The first attempt may have been accepted while its response was lost.
+        const busy = (error as { busyRequestId?: string }).busyRequestId;
+
+        if (busy) {
+          return { requestId: busy };
+        }
+
+        throw error;
       });
 
       if (current !== generation.current) {

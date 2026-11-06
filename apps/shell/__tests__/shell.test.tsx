@@ -46,6 +46,7 @@ function renderedText(tree) {
         : node
           ? text(node.children)
           : "";
+
   return text(tree.toJSON());
 }
 
@@ -605,6 +606,7 @@ test.each([
   updates.isEnabled = true;
   updates.fetchUpdateAsync.mockClear();
   updates.reloadAsync.mockClear();
+
   updates.useUpdates.mockReturnValue({
     currentlyRunning: { updateId: "11111111-1111-4111-8111-111111111111" },
     isUpdateAvailable: available,
@@ -612,24 +614,33 @@ test.each([
     availableUpdate: { type: "new", updateId: id },
     downloadedUpdate: { type: "new", updateId: id },
   });
+
   let tree;
+
   try {
     await act(async () => {
       tree = create(<Shell UserApp={() => <Text>fixture</Text>} />);
     });
+
     await act(async () => tree.root.findByProps({ testID: "morph-overlay" }).props.onPress());
+
     if (message) {
       expect(renderedText(tree)).toContain(message);
+
       await act(async () =>
         tree.root.findByProps({ accessibilityLabel: "Update app" }).props.onPress(),
       );
+
       expect(updates.fetchUpdateAsync).toHaveBeenCalledTimes(pending ? 0 : 1);
       expect(updates.reloadAsync).toHaveBeenCalledTimes(1);
     } else {
       expect(tree.root.findAllByProps({ testID: "request-status" })).toHaveLength(0);
     }
   } finally {
-    if (tree) await act(async () => tree.unmount());
+    if (tree) {
+      await act(async () => tree.unmount());
+    }
+
     updates.isEnabled = false;
     updates.useUpdates.mockImplementation(original);
   }

@@ -14,6 +14,7 @@ const body = {
 
 function fixture(allowPublish = false) {
   let mapped: unknown = null;
+  let busy = false;
   const calls: unknown[] = [];
 
   const fake = {
@@ -26,12 +27,19 @@ function fixture(allowPublish = false) {
     rpc: async (...args: unknown[]) => {
       calls.push(args);
 
-      return { data: group, error: null };
+      return busy
+        ? { data: null, error: { message: "pipeline_busy" } }
+        : { data: group, error: null };
     },
     from: () => {
       const query = {
         select: () => query,
         eq: (key: string, value: string) => {
+          calls.push([key, value]);
+
+          return query;
+        },
+        in: (key: string, value: string[]) => {
           calls.push([key, value]);
 
           return query;
@@ -54,6 +62,10 @@ function fixture(allowPublish = false) {
 
   return {
     calls,
+    setBusy: () => {
+      busy = true;
+      mapped = { id: "open-request" };
+    },
     setMapped: (id: string) => {
       mapped = { publication_result: { id } };
     },
@@ -159,4 +171,17 @@ test("live event cursor is owner scoped and rejects malformed cursors", async ()
   ]);
 
   assert.equal((await f.handler(request("bad"))).status, 400);
+});
+
+test("embedded launches repair from the head and a busy retry re-attaches to the open request", async () => {
+  const f = fixture();
+  const rest: Record<string, unknown> = { ...body };
+  delete rest.updateGroupId;
+  assert.equal((await f.handler(req({ ...rest, embedded: true }))).status, 202);
+  assert.equal((await f.handler(req({ ...rest, embedded: true, updateId: group }))).status, 400);
+
+  f.setBusy();
+  const response = await f.handler(req({ ...rest, embedded: true }));
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), { error: "pipeline_busy", requestId: "open-request" });
 });

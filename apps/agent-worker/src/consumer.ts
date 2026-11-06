@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Tables } from "@morph/db";
-import { assert, result, type Client } from "../../build-worker/src/common.ts";
+import { assert, result, startHeartbeat, type Client } from "../../build-worker/src/common.ts";
 import { loadSnapshot, storeChild } from "../../build-worker/src/snapshots.ts";
 import { validateInRunner, SnapshotValidationError } from "../../build-worker/src/materialize.ts";
 import { generateSnapshot, RepairableValidationError, type AgentTask } from "./workflow.ts";
@@ -53,6 +53,8 @@ async function processAgentJobInner(
     result(await client.rpc("append_request_event", { p_request_id: requestId, p_code: code }));
     console.log(JSON.stringify({ event: "request_progress", requestId, code }));
   };
+
+  const stopHeartbeat = startHeartbeat(client, job.id, workerId);
 
   try {
     const request = result(
@@ -148,15 +150,28 @@ async function processAgentJobInner(
     await report("snapshot_stored");
     completionStarted = true;
 
-    await traceSpan("finish_agent_job", { snapshotId: child.row.id }, async () =>
-      result(
-        await client.rpc("finish_agent_job", {
-          p_job_id: job.id,
-          p_worker_id: workerId,
-          p_snapshot_id: child.row.id,
-        }),
-      ),
-    );
+    // finish_agent_job is idempotent for the same snapshot, so a lost response can be retried.
+    await traceSpan("finish_agent_job", { snapshotId: child.row.id }, async () => {
+      for (let attempt = 1; ; attempt++) {
+        try {
+          result(
+            await client.rpc("finish_agent_job", {
+              p_job_id: job.id,
+              p_worker_id: workerId,
+              p_snapshot_id: child.row.id,
+            }),
+          );
+
+          return;
+        } catch (error) {
+          if (attempt >= 3) {
+            throw error;
+          }
+
+          await new Promise((resolve) => setTimeout(resolve, 500 * attempt));
+        }
+      }
+    });
 
     return {
       jobId: job.id,
@@ -185,5 +200,7 @@ async function processAgentJobInner(
     throw new Error(completionStarted ? "agent_completion_uncertain" : "agent_pipeline_failed", {
       cause: error,
     });
+  } finally {
+    stopHeartbeat();
   }
 }

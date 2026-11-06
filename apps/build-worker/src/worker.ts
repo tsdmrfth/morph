@@ -1,7 +1,7 @@
 import { rm } from "node:fs/promises";
 import { setTimeout } from "node:timers/promises";
 import type { Tables } from "@morph/db";
-import { assert, buildEnv, json, result, type Client } from "./common.ts";
+import { assert, buildEnv, json, result, startHeartbeat, type Client } from "./common.ts";
 import { channel, eas, messageFor, publish, selectUpdate } from "./eas.ts";
 import { loadSnapshot } from "./snapshots.ts";
 import { materializeShell, prepareExport, preparePublisher, type BuildRow } from "./materialize.ts";
@@ -78,6 +78,7 @@ async function processBuildInner(
   };
 
   let root: string | undefined;
+  const stopHeartbeat = startHeartbeat(client, job.id, workerId);
 
   try {
     const source = build.operation === "republish" ? await sourceBuild(client, build) : undefined;
@@ -133,6 +134,9 @@ async function processBuildInner(
       assert(nativeHash && nativeHash === prepared.nativeManifestHash, "native_binary_required");
     }
 
+    // Report before the publication barrier: a failure here must not leave an unresolved state.
+    await report("eas_publish");
+
     result(
       await client.rpc("begin_build_publication", {
         p_job_id: job.id,
@@ -148,8 +152,6 @@ async function processBuildInner(
         }),
       }),
     );
-
-    await report("eas_publish");
 
     const update = await traceSpan("eas_publish", {}, () =>
       publish(
@@ -200,6 +202,8 @@ async function processBuildInner(
 
     throw new Error(code);
   } finally {
+    stopHeartbeat();
+
     if (root) {
       await rm(root, { recursive: true, force: true });
     }
@@ -268,4 +272,21 @@ export async function reconcile(client: Client, cwd: string, buildId: string, gr
   );
 
   return update;
+}
+
+/** Closes an unresolved build only when the channel head proves nothing was published. */
+export async function abandon(client: Client, cwd: string, buildId: string) {
+  const build = result(await client.from("builds").select("*").eq("id", buildId).single());
+
+  assert(
+    build &&
+      ["publishing", "reconcile_required"].includes(build.publication_state) &&
+      !build.eas_update_group_id,
+    "build_not_unresolved",
+  );
+
+  const target = await channel(cwd, build);
+  assert(target.group === build.expected_group_id, "eas_head_changed");
+
+  result(await client.rpc("abandon_build_publication", { p_build_id: build.id }));
 }

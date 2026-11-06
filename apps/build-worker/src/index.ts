@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import { assert, buildEnv, json, publicEnv, result, run, serviceClient, uuid } from "./common.ts";
 import { storeS0, loadSnapshot, type Inventory } from "./snapshots.ts";
 import { materializeShell, prepareExport, preparePublisher } from "./materialize.ts";
-import { poll, reconcile } from "./worker.ts";
+import { abandon, poll, reconcile } from "./worker.ts";
 import { configureWorkLogs, trace } from "./trace.ts";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
@@ -154,6 +154,43 @@ switch (command) {
     break;
   }
 
+  case "abandon": {
+    assert(args.length === 1, "usage:abandon_<build-id>");
+
+    const build = result(
+      await client.from("builds").select("shell_commit").eq("id", uuid(args[0]!)).single(),
+    );
+
+    assert(build, "build_missing");
+    const publisher = await materializeShell(repo, build.shell_commit);
+
+    try {
+      await preparePublisher(publisher);
+      await abandon(client, resolve(publisher, "apps/shell"), uuid(args[0]!));
+      console.log(JSON.stringify({ buildId: args[0], abandoned: true }));
+    } finally {
+      await rm(publisher, { recursive: true, force: true });
+    }
+
+    break;
+  }
+
+  case "expire": {
+    assert(args.length <= 1, "usage:expire_[lease-seconds]");
+
+    console.log(
+      JSON.stringify({
+        expired: result(
+          await client.rpc("expire_stale_jobs", {
+            ...(args[0] ? { p_lease_seconds: Number(args[0]) } : {}),
+          }),
+        ),
+      }),
+    );
+
+    break;
+  }
+
   default:
-    throw new Error("usage:s0|enqueue|republish|check|once|poll|reconcile");
+    throw new Error("usage:s0|enqueue|republish|check|once|poll|reconcile|abandon|expire");
 }

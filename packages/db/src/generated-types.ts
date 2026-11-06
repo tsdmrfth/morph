@@ -449,6 +449,18 @@ export type Database = {
         Args: { p_build_id: string; p_result: Json }
         Returns: undefined
       }
+      abandon_build_publication: {
+        Args: { p_build_id: string }
+        Returns: undefined
+      }
+      expire_stale_jobs: {
+        Args: { p_lease_seconds?: number }
+        Returns: number
+      }
+      heartbeat_job: {
+        Args: { p_job_id: string; p_worker_id: string }
+        Returns: undefined
+      }
     }
     Enums: {
       [_ in never]: never
