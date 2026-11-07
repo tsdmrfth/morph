@@ -3,6 +3,7 @@ import { z } from "zod";
 import { agentEnv, type AgentAuth } from "./auth.ts";
 import type { Workspace } from "./workspace.ts";
 import { createHash } from "node:crypto";
+import { AgentEditError, classifyAgentDetail } from "./failures.ts";
 import { trace, traceSpan, safeErrorChain } from "../../build-worker/src/trace.ts";
 
 export const TOOL_NAMES = ["list_dir", "read_file", "write_file"].map(
@@ -203,13 +204,9 @@ async function runClaudeSession(
         if (!success) {
           const detail = message.subtype === "success" ? message.result : message.errors.join(" ");
 
-          const kind = /log.?in|auth|credential|token/i.test(detail)
-            ? "authentication"
-            : /rate.?limit|usage limit/i.test(detail)
-              ? "rate_limit"
-              : "execution";
+          const kind = classifyAgentDetail(detail);
 
-          throw new Error(`agent_${kind}_failed:${message.subtype}`);
+          throw new AgentEditError(kind, `agent_${kind}_failed:${message.subtype}`);
         }
       }
     }
@@ -217,6 +214,12 @@ async function runClaudeSession(
     if (!success) {
       throw new Error("agent_result_missing");
     }
+  } catch (error) {
+    if (abortController.signal.aborted && !(error instanceof AgentEditError)) {
+      throw new AgentEditError("timeout", "agent_timeout_failed", { cause: error });
+    }
+
+    throw error;
   } finally {
     clearTimeout(timeout);
     stream?.close();
