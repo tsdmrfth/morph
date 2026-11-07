@@ -214,6 +214,11 @@ async function runClaudeSession(
         if (!success) {
           const detail = message.subtype === "success" ? message.result : message.errors.join(" ");
 
+          if (abortController.signal.aborted) {
+            // Our own abort (session timeout / budget cap) surfaced as a result message.
+            throw new AgentEditError("timeout", "agent_timeout_failed");
+          }
+
           const kind = classifyAgentDetail(detail);
 
           throw new AgentEditError(kind, `agent_${kind}_failed:${message.subtype}`);

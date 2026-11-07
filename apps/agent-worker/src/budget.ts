@@ -2,7 +2,7 @@
  * Conservative run limits. Worst case before this existed was 3 x 180 s sessions plus three validations
  * with no overall bound; the numbers below keep that shape but cap the whole run.
  */
-export const TOTAL_BUDGET_MS = 15 * 60_000; // wall clock for the run: sessions + waits + validation
+export const TOTAL_BUDGET_MS = 15 * 60_000; // wall clock gating new sessions and waits; validation in flight is not interrupted
 
 export const SESSION_CAP_MS = 180_000; // unchanged per-session ceiling
 

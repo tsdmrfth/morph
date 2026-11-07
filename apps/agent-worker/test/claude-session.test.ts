@@ -84,22 +84,6 @@ test("provider failure results are classified, not reported as timeouts", async 
   await assert.rejects(failed("Usage limit reached"), { kind: "execution" });
 });
 
-test("an error raised after the abort is still a timeout, but a classified error is kept", async () => {
-  const query = ((params: { options?: { abortController?: AbortController } }) => {
-    const controller = params.options!.abortController!;
-
-    const generator = (async function* () {
-      yield init;
-      controller.abort();
-      yield result({ subtype: "error_during_execution", is_error: true, errors: ["overloaded"] });
-    })();
-
-    return Object.assign(generator, { close() {} });
-  }) as unknown as Fake;
-
-  await assert.rejects(run(query), { kind: "rate_limit" });
-});
-
 test("unexpected tools and a missing result are rejected", async () => {
   await assert.rejects(
     run(fakeQuery([{ type: "system", subtype: "init", tools: ["Bash"] }])),
@@ -107,4 +91,25 @@ test("unexpected tools and a missing result are rejected", async () => {
   );
 
   await assert.rejects(run(fakeQuery([init])), /agent_result_missing/);
+});
+
+test("a non-success result after our own abort is a timeout, not an execution failure", async () => {
+  const query = ((params: { options?: { abortController?: AbortController } }) => {
+    const controller = params.options!.abortController!;
+
+    const generator = (async function* () {
+      yield init;
+      controller.abort();
+
+      yield result({
+        subtype: "error_during_execution",
+        is_error: true,
+        errors: ["Request was aborted"],
+      });
+    })();
+
+    return Object.assign(generator, { close() {} });
+  }) as unknown as Fake;
+
+  await assert.rejects(run(query), { kind: "timeout" });
 });
