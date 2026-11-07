@@ -10,7 +10,7 @@ export const MIN_SESSION_MS = 30_000; // do not start a session that cannot plau
 
 export const MAX_TRANSIENT_RETRIES = 2; // per run, not per attempt: never multiplies provider load
 
-export const TRANSIENT_WAITS_MS = [30_000, 90_000] as const; // longer than a quick retry, shorter than the cap
+export const TRANSIENT_WAITS_MS = Object.freeze([30_000, 90_000] as const); // longer than a quick retry, shorter than the cap
 
 /** Wall-clock budget for one agent run. The clock is injectable so routing can be tested without waiting. */
 export class Budget {

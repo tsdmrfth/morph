@@ -26,6 +26,21 @@ test("the same inputs give the same hash and any change gives another", () => {
   assert.notEqual(createRunConfig({ ...input, stages: { plan: true } }).configHash, base);
   assert.notEqual(createRunConfig({ ...input, profile: PLAN_PROFILE }).configHash, base);
 
+  assert.notEqual(
+    createRunConfig({ ...input, profile: { ...CODE_PROFILE, maxTurns: 1 } }).configHash,
+    base,
+  );
+
+  assert.notEqual(
+    createRunConfig({ ...input, profile: { ...CODE_PROFILE, tools: ["read_file"] } }).configHash,
+    base,
+  );
+
+  assert.notEqual(
+    createRunConfig({ ...input, profile: { ...CODE_PROFILE, timeoutMs: 1000 } }).configHash,
+    base,
+  );
+
   const edited = { ...CODE_PROFILE, systemPrompt: CODE_PROFILE.systemPrompt + " " };
   const changed = createRunConfig({ ...input, profile: edited });
   assert.notEqual(changed.promptHash, createRunConfig(input).promptHash);
@@ -50,4 +65,11 @@ test("a run config is deeply frozen", () => {
 test("a run config holds no request text or secrets, only names, numbers, flags and hashes", () => {
   const text = JSON.stringify(createRunConfig(input));
   assert(!text.includes(CODE_PROFILE.systemPrompt.slice(0, 40)));
+});
+
+test("session cap follows the profile and undefined stage flags fall back to off", () => {
+  assert.equal(createRunConfig({ ...input, profile: PLAN_PROFILE }).budget.sessionCapMs, 120_000);
+  const config = createRunConfig({ ...input, stages: { plan: undefined } });
+  assert.equal(config.stages.plan, false);
+  assert.equal(config.configHash, createRunConfig(input).configHash);
 });

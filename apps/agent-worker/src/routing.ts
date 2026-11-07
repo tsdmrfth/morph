@@ -35,7 +35,7 @@ export function escalate(
       (attempt.failure === "policy" || attempt.failure === "compile") && attempt.signature,
   );
 
-  if (finalAttempt || history.some((attempt) => attempt.model === "opus")) {
+  if (finalAttempt || history.some((attempt) => attempt.model === MODELS.escalated)) {
     return MODELS.escalated;
   }
 

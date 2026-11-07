@@ -1,10 +1,5 @@
 import { createHash } from "node:crypto";
-import {
-  MIN_SESSION_MS,
-  MAX_TRANSIENT_RETRIES,
-  SESSION_CAP_MS,
-  TRANSIENT_WAITS_MS,
-} from "./budget.ts";
+import { MIN_SESSION_MS, MAX_TRANSIENT_RETRIES, TRANSIENT_WAITS_MS } from "./budget.ts";
 import type { StageProfile } from "./profiles.ts";
 import { MODELS } from "./routing.ts";
 
@@ -37,6 +32,8 @@ export interface RunConfig {
     maxRepairAttempts: number;
   };
   models: { initial: string; escalated: string };
+  /** What the session may do: turn limit and tool list (order kept). */
+  session: { maxTurns: number; tools: readonly string[] };
   /** sha256 of the canonical JSON of every field above. */
   configHash: string;
 }
@@ -75,16 +72,20 @@ export function createRunConfig(input: RunConfigInput): Readonly<RunConfig> {
     profile: input.profile.name,
     promptVersion: `${input.profile.name}-${promptHash.slice(0, 12)}`,
     promptHash,
-    stages: { ...DEFAULT_STAGE_FLAGS, ...input.stages },
+    stages: {
+      plan: input.stages?.plan ?? DEFAULT_STAGE_FLAGS.plan,
+      testWriter: input.stages?.testWriter ?? DEFAULT_STAGE_FLAGS.testWriter,
+    },
     budget: {
       totalMs: input.totalMs,
-      sessionCapMs: SESSION_CAP_MS,
+      sessionCapMs: input.profile.timeoutMs,
       minSessionMs: MIN_SESSION_MS,
       maxTransientRetries: MAX_TRANSIENT_RETRIES,
       transientWaitsMs: [...TRANSIENT_WAITS_MS],
       maxRepairAttempts: input.maxRepairAttempts,
     },
     models: { initial: MODELS.initial, escalated: MODELS.escalated },
+    session: { maxTurns: input.profile.maxTurns, tools: [...input.profile.tools] },
   };
 
   // Keys are inserted in a fixed order above, so this JSON is canonical for hashing.
