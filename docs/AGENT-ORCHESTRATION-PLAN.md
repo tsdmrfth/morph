@@ -59,7 +59,7 @@ yapılan değerlendirmenin ve önerilen yönün kaydıdır).
 - [ ] Birikimli ve tekilleştirilmiş geri bildirim (8000 karakter sınırı içinde)
 - [ ] Opus kararı `escalate(history)` fonksiyonuna taşınır
 - [ ] Testler: transient hak harcamaz, bütçe bitişi kontrollü hata, tekrarlayan hatada yükselme
-- [ ] **Sınıflandırma düzeltmesi (Opus review bulgusu, PR 2'den önce şart):** `classifyAgentDetail` içinde `token` çok geniş; "rate limit ... output tokens per minute", "max_tokens exceeded", "prompt is too long: N tokens" şu an `authentication` (fatal) çıkıyor. rate_limit/overloaded (HTTP 529 → transient) önce kontrol edilsin; auth şuna daraltılsın: `/\b(log.?in|unauthori[sz]ed|credential|api.?key|(invalid|expired|missing)\W+(\w+\W+)?token|oauth)\b/i`. `failures.test.ts` içindeki `"rate limit: bad token"` → authentication beklentisi buna göre güncellenmeli
+- [x] **Sınıflandırma düzeltmesi (Opus review bulgusu, PR 2'den önce şart; commit'ler `2570e77`, `e274e6b`):** `classifyAgentDetail` içinde `token` çok geniş; "rate limit ... output tokens per minute", "max_tokens exceeded", "prompt is too long: N tokens" şu an `authentication` (fatal) çıkıyor. rate_limit/overloaded (HTTP 529 → transient) önce kontrol edilsin; auth şuna daraltılsın: `/\b(log.?in|unauthori[sz]ed|credential|api.?key|(invalid|expired|missing)\W+(\w+\W+)?token|oauth)\b/i`. `failures.test.ts` içindeki `"rate limit: bad token"` → authentication beklentisi buna göre güncellenmeli
 - [ ] Timeout dönüşümü (`claude.ts`) şu an test edilemiyor; `Budget`/enjekte edilebilir `query` ile testlenebilir yap
 - [ ] Bekleme/üst sınır konservatif (rate limit yükünü artırmasın)
 
@@ -135,3 +135,10 @@ yapılan değerlendirmenin ve önerilen yönün kaydıdır).
 - 2026-11-07: PR 1 commit `b283f9e`; Opus review sonrası düzeltme commit'i: `failure` trace allowlist'e,
   `agent_timeout_failed` knownErrors'a eklendi, attempts ve agent_edit_failed testleri eklendi, yorum düzeltildi.
   Sınıflandırma regex bulguları PR 2'ye taşındı (yukarıya bakın). Merge henüz yapılmadı.
+- 2026-11-07: PR 1 `--no-ff` ile main'e merge edildi (`8faca02`). PR 2 dalı `refactor/agent-budget-routing`.
+  `classifyAgentDetail` düzeltmesi tamamlandı ve Opus ile review edildi (`2570e77`, `e274e6b`). Kararlar:
+  kota tükenmesi ("usage limit reached", "hit your limit", "N-hour limit reached ... resets") fatal
+  (`execution`); `rate_limit` türü artık "yeniden denenebilir sağlayıcı koşulu" anlamına gelir (overloaded,
+  high load, 5xx, bağlantı hatası, timeout metni dahil) — `apps/build-worker/src/trace.ts` izin listesini
+  değiştirmemek için ayrı bir transient türü eklenmedi; çıplak 429/529 yalnız API Error/status/HTTP ipucuyla
+  sayılır. Sıradaki: Budget, yönlendirme tablosu, birikimli geri bildirim, `escalate(history)`, testler.
