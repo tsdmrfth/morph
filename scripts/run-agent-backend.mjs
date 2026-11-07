@@ -107,7 +107,8 @@ try {
         EXPO_PUBLIC_SUPABASE_URL: env.SUPABASE_URL,
         EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: env.SUPABASE_PUBLISHABLE_KEY || env.SUPABASE_ANON_KEY,
       },
-      edit: (workspace, model, prompt, report) => runClaude(workspace, auth, model, prompt, report),
+      edit: (workspace, model, prompt, report, run) =>
+        runClaude(workspace, auth, model, prompt, report, run),
     };
 
     const workerId = `agent-${randomUUID()}`;
