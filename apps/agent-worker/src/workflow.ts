@@ -6,6 +6,7 @@ import { failureKindOf, type FailureKind } from "./failures.ts";
 import { Budget, MAX_TRANSIENT_RETRIES, TRANSIENT_WAITS_MS } from "./budget.ts";
 import { FeedbackLog } from "./feedback.ts";
 import { compileSignature, escalate } from "./routing.ts";
+import { CODE_PROFILE, type StageProfile } from "./profiles.ts";
 
 export interface Attempt {
   attempt: number;
@@ -29,7 +30,7 @@ export interface AgentTask {
     model: string,
     prompt: string,
     report?: (code: string) => Promise<void>,
-    run?: { timeoutMs: number },
+    run?: { timeoutMs: number; profile: StageProfile },
   ): Promise<void>;
   report?(code: string): Promise<void>;
   validate(files: Source[]): Promise<Record<string, unknown>>;
@@ -63,6 +64,7 @@ export async function generateSnapshot(task: AgentTask) {
   const sleep = task.sleep ?? wait;
   const attempts: Attempt[] = [];
   const feedback = new FeedbackLog();
+  const profile = CODE_PROFILE; // The only stage today; later stages pick their own profile.
   let transientRetries = 0;
 
   const repairsUsed = () =>
@@ -91,7 +93,8 @@ export async function generateSnapshot(task: AgentTask) {
       try {
         await traceSpan("agent_edit", { model, attempt }, () =>
           task.edit(workspace, model, prompt, task.report, {
-            timeoutMs: budget.sessionTimeoutMs(),
+            timeoutMs: budget.sessionTimeoutMs(profile.timeoutMs),
+            profile,
           }),
         );
       } catch (error) {

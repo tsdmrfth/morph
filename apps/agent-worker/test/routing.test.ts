@@ -53,6 +53,7 @@ async function run(
   const models: string[] = [];
   const sleeps: number[] = [];
   const timeouts: number[] = [];
+  const profiles: string[] = [];
   const prompts: string[] = [];
   const records: Record<string, unknown>[] = [];
   let calls = 0;
@@ -72,6 +73,7 @@ async function run(
           models.push(model);
           prompts.push(prompt);
           timeouts.push(runOptions!.timeoutMs);
+          profiles.push(runOptions!.profile.name);
           const content = await edit(model, ++calls);
 
           if (content) {
@@ -87,6 +89,7 @@ async function run(
     models,
     sleeps,
     timeouts,
+    profiles,
     prompts,
     records,
     cleanup: async () => {
@@ -240,6 +243,7 @@ test("each session gets min(180 s, remaining budget) as its timeout", async () =
   try {
     await r.promise;
     assert.deepEqual(r.timeouts, [180_000, 150_000]);
+    assert.deepEqual(r.profiles, ["code", "code"]);
   } finally {
     await r.cleanup();
   }
