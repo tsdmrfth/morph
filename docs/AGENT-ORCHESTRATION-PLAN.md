@@ -70,8 +70,8 @@ yapılan değerlendirmenin ve önerilen yönün kaydıdır).
 - [x] Test: `plan` profilinde `write_file` reddedilir (hook + başlangıç kontrolü)
 
 #### PR 4: Run config kaydı
-- [ ] Değişmez `RunConfig` (promptVersion/hash, aşama flag'leri, bütçe, modeller) istek başında sabitlenir
-- [ ] `sealSnapshot` metadatasına ve trace olaylarına yazılır; onarım sırasında değişmez
+- [x] Değişmez `RunConfig` (promptVersion/hash, aşama flag'leri, bütçe, modeller) istek başında sabitlenir
+- [x] `sealSnapshot` metadatasına ve trace olaylarına yazılır; onarım sırasında değişmez
 
 #### Sonrası
 - [ ] Plan aşaması: `plan` profiliyle yapılandırılmış JSON (değişecek dosyalar, sabit ID'li kabul kriterleri, gereken paketler, doğrulama yolu, belirsizlik bayrağı); doğrulanamazsa kontrollü hata
@@ -158,3 +158,13 @@ yapılan değerlendirmenin ve önerilen yönün kaydıdır).
   `budget.sessionTimeoutMs(profile.timeoutMs)` verir (min(profil, kalan) korunur), `runClaude` ayrıca
   min(çağıran, profil) uygular. `plan` profilinde `write_file` dört katmanda kapalı: kayıtlı değil, allowedTools'ta
   yok, hook reddeder, init kontrolü reddeder. Workflow şimdilik yalnız `code` profilini kullanır. Merge henüz yapılmadı.
+- 2026-11-08: PR 4 kodu tamamlandı (dal `refactor/agent-run-config`, PR 3 dalından açıldı; PR 3 henüz main'de değil),
+  Opus review sonrası düzeltildi. `src/runconfig.ts`: derin dondurulmuş `RunConfig` (profil adı, prompt hash/sürümü,
+  aşama flag'leri `plan`/`testWriter` varsayılan kapalı, bütçe sabitleri, modeller, `maxTurns` + araç listesi) ve
+  kanonik JSON üzerinden `configHash`. Workflow döngüsü bütçe/yeniden deneme/model değerlerini doğrudan config'ten
+  okur. Config mühürlü `validation.json` içine (`runConfig`, `attempts` yanında) ve DB'ye saklanan validation'a
+  yazılır; trace'te `agent_run_config` olayı ve her deneme olayında `configHash`. Trace izin listesine yalnız
+  `configHash`/`promptHash` (64 hex), `promptVersion`/`profile` (kelime) ve `totalMs` (sayı) eklendi.
+  Bilinen sınırlar: `validation.json` içeriği manifest'e hash'lenmiyor (yalnız `manifestHash` eşleşmesi var); `configHash`'i
+  manifeste koymak şema kararı gerektirir. Modeller SDK takma adları (`sonnet`/`opus`), gerçek model sürümü pinlenmiyor.
+  Merge henüz yapılmadı.
