@@ -181,6 +181,7 @@ const numbers = new Set([
   "remainingMs",
   "retry",
   "waitMs",
+  "totalMs",
 ]);
 
 const words = new Set([
@@ -195,6 +196,8 @@ const words = new Set([
   "command",
   "signal",
   "failure",
+  "profile",
+  "promptVersion",
 ]);
 
 function metadata(fields: Fields): Fields {
@@ -239,7 +242,11 @@ function metadata(fields: Fields): Fields {
       !value.split("/").some((part) => part === ".." || part.startsWith("."))
     ) {
       result[key] = value;
-    } else if (key === "sha256" && typeof value === "string" && /^[a-f0-9]{64}$/.test(value)) {
+    } else if (
+      ["sha256", "configHash", "promptHash"].includes(key) &&
+      typeof value === "string" &&
+      /^[a-f0-9]{64}$/.test(value)
+    ) {
       result[key] = value;
     } else if (key === "errors" && Array.isArray(value)) {
       result[key] = value

@@ -118,3 +118,38 @@ test("unsafe log targets fail closed; error cause cycles are bounded", async () 
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test("run config fields keep only hashes, plain names and numbers", () => {
+  const records: Record<string, unknown>[] = [];
+  const good = "a".repeat(64);
+
+  withTrace(
+    {},
+    () => {
+      trace("agent_run_config", {
+        configHash: good,
+        promptHash: good,
+        promptVersion: "code-abcdef123456",
+        profile: "code",
+        totalMs: 900000,
+      });
+
+      trace("agent_run_config", {
+        configHash: "a".repeat(63),
+        promptHash: "G".repeat(64),
+        promptVersion: "sk-secret",
+        profile: "has space",
+        totalMs: "900000",
+      });
+    },
+    (record) => records.push(record),
+  );
+
+  assert.equal(records[0]!.configHash, good);
+  assert.equal(records[0]!.promptVersion, "code-abcdef123456");
+  assert.equal(records[0]!.totalMs, 900000);
+
+  for (const key of ["configHash", "promptHash", "promptVersion", "profile", "totalMs"]) {
+    assert.equal(key in records[1]!, false, key);
+  }
+});
