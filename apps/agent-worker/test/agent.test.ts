@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { Workspace } from "../src/workspace.ts";
 import { agentAuth, agentEnv } from "../src/auth.ts";
 import { claudeOptions, TOOL_NAMES } from "../src/claude.ts";
+import { AgentEditError } from "../src/failures.ts";
 import { generateSnapshot, RepairableValidationError } from "../src/workflow.ts";
 import { hash, inventory, readSnapshot } from "../src/snapshot.ts";
 import { withTrace } from "../../build-worker/src/trace.ts";
@@ -208,6 +209,16 @@ test("self-repair escalates after two failures and seals a complete child only a
     });
 
     assert.deepEqual(models, ["sonnet", "sonnet", "opus"]);
+
+    assert.deepEqual(
+      child.attempts.map(({ stage, failure }) => ({ stage, failure })),
+      [
+        { stage: "static", failure: "policy" },
+        { stage: "runner", failure: "compile" },
+        { stage: "complete", failure: undefined },
+      ],
+    );
+
     const stored = await readSnapshot(child.root, child.manifestHash);
     assert.equal(stored.manifest.parentSnapshotId, parent.snapshotId);
     assert.equal(stored.manifest.baseShellCommit, parent.baseShellCommit);
@@ -285,6 +296,42 @@ test("exhausted repairs and operational validator failures never produce a valid
         .errors,
       ["command_failed:docker:1"],
     );
+  } finally {
+    await rm(out, { recursive: true, force: true });
+  }
+});
+
+test("edit failures are traced with their class and rethrown unchanged", async () => {
+  const out = await mkdtemp(join(tmpdir(), "morph-output-"));
+  const records: Record<string, unknown>[] = [];
+  const failure = new AgentEditError(
+    "rate_limit",
+    "agent_rate_limit_failed:error_during_execution",
+  );
+
+  try {
+    await assert.rejects(
+      withTrace(
+        {},
+        () =>
+          generateSnapshot({
+            parent,
+            contract,
+            request: "x",
+            outputRoot: out,
+            edit: async () => {
+              throw failure;
+            },
+            validate: async () => ({}),
+          }),
+        (record) => records.push(record),
+      ),
+      (error) => error === failure,
+    );
+
+    const traced = records.find((record) => record.event === "agent_edit_failed");
+    assert.equal(traced?.failure, "transient");
+    assert.equal(traced?.model, "sonnet");
   } finally {
     await rm(out, { recursive: true, force: true });
   }

@@ -2,11 +2,16 @@ import { validateSources, type Source } from "@morph/validation";
 import { Workspace } from "./workspace.ts";
 import { sealSnapshot, verifyParent, type ParentSnapshot } from "./snapshot.ts";
 import { trace, traceSpan } from "../../build-worker/src/trace.ts";
+import { failureKindOf, type FailureKind } from "./failures.ts";
 
 export interface Attempt {
   attempt: number;
   model: string;
+  /** Stable outcome string, kept as-is for stored snapshot metadata. */
   outcome: string;
+  stage: "static" | "runner" | "complete";
+  /** Set when the attempt failed. */
+  failure?: FailureKind;
 }
 
 export interface AgentTask {
@@ -50,9 +55,15 @@ export async function generateSnapshot(task: AgentTask) {
 
       await task.report?.(`agent_${model}`);
 
-      await traceSpan("agent_edit", { model, attempt: index + 1 }, () =>
-        task.edit(workspace, model, prompt, task.report),
-      );
+      try {
+        await traceSpan("agent_edit", { model, attempt: index + 1 }, () =>
+          task.edit(workspace, model, prompt, task.report),
+        );
+      } catch (error) {
+        // PR 1 only classifies; edit failures still end the job.
+        trace("agent_edit_failed", { model, attempt: index + 1, failure: failureKindOf(error) });
+        throw error;
+      }
 
       const files = await workspace.collect(); // New detached bytes; SDK is closed before validation.
       await task.report?.("static_check");
@@ -71,7 +82,15 @@ export async function generateSnapshot(task: AgentTask) {
       if (issues.length) {
         await task.report?.("repair_static");
         feedback = JSON.stringify(issues.slice(0, 30)).slice(0, 8000);
-        attempts.push({ attempt: index + 1, model, outcome: "static_validation_failed" });
+
+        attempts.push({
+          attempt: index + 1,
+          model,
+          outcome: "static_validation_failed",
+          stage: "static",
+          failure: "policy",
+        });
+
         continue;
       }
 
@@ -88,11 +107,19 @@ export async function generateSnapshot(task: AgentTask) {
 
         await task.report?.("repair_compiler");
         feedback = error.message.slice(0, 8000);
-        attempts.push({ attempt: index + 1, model, outcome: "runner_validation_failed" });
+
+        attempts.push({
+          attempt: index + 1,
+          model,
+          outcome: "runner_validation_failed",
+          stage: "runner",
+          failure: "compile",
+        });
+
         continue;
       }
 
-      attempts.push({ attempt: index + 1, model, outcome: "passed" });
+      attempts.push({ attempt: index + 1, model, outcome: "passed", stage: "complete" });
 
       const sealed = await traceSpan("seal_snapshot", {}, () =>
         sealSnapshot(task.outputRoot, task.parent, files, task.request, {
