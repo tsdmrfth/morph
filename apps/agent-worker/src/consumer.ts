@@ -144,7 +144,15 @@ async function processAgentJobInner(
     const child = await traceSpan(
       "store_child_snapshot",
       { snapshotId: verified.manifest.snapshotId },
-      () => storeChild(client, { ...verified, validation: generated.validation }),
+      () =>
+        storeChild(client, {
+          ...verified,
+          validation: {
+            ...generated.validation,
+            attempts: generated.attempts,
+            runConfig: generated.runConfig,
+          },
+        }),
     );
 
     await report("snapshot_stored");
@@ -181,6 +189,7 @@ async function processAgentJobInner(
       manifestHash: child.row.snapshot_manifest_hash,
       localManifestHash: generated.manifestHash,
       attempts: generated.attempts,
+      runConfig: generated.runConfig,
       validation: generated.validation,
     };
   } catch (error) {

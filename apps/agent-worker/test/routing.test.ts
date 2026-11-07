@@ -1,14 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chmod, lstat, mkdtemp, readdir, rm } from "node:fs/promises";
+import { chmod, lstat, mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Budget, MIN_SESSION_MS, TRANSIENT_WAITS_MS } from "../src/budget.ts";
+import { Budget, MIN_SESSION_MS, TOTAL_BUDGET_MS, TRANSIENT_WAITS_MS } from "../src/budget.ts";
 import { AgentEditError } from "../src/failures.ts";
 import { FEEDBACK_LIMIT, FeedbackLog } from "../src/feedback.ts";
 import { compileSignature, escalate } from "../src/routing.ts";
 import { generateSnapshot, RepairableValidationError, type Attempt } from "../src/workflow.ts";
 import { hash, inventory } from "../src/snapshot.ts";
+import { CODE_PROFILE } from "../src/profiles.ts";
 import { withTrace } from "../../build-worker/src/trace.ts";
 
 const files = [
@@ -399,6 +400,56 @@ test("timeouts are transient: retried on the same attempt and model", async () =
     assert.deepEqual(r.sleeps, [TRANSIENT_WAITS_MS[0]]);
     assert.equal(child.attempts[0]!.failure, "transient");
     assert.ok(r.records.some((x) => x.event === "agent_edit_failed" && x.failure === "transient"));
+  } finally {
+    await r.cleanup();
+  }
+});
+
+test("the run config is sealed with the snapshot and stays the same across repair attempts", async () => {
+  const r = await run(async (_m, call) => (call === 1 ? BAD : GOOD));
+
+  try {
+    const child = await r.promise;
+    assert.equal(child.attempts.length, 2);
+
+    const sealed = JSON.parse(await readFile(join(child.root, "validation.json"), "utf8"));
+    assert.deepEqual(sealed.validation.runConfig, child.runConfig);
+    assert.deepEqual(sealed.validation.attempts, child.attempts);
+    assert.equal(child.runConfig.profile, "code");
+    assert.equal(child.runConfig.promptHash, hash(CODE_PROFILE.systemPrompt));
+    assert.equal(child.runConfig.budget.totalMs, TOTAL_BUDGET_MS);
+
+    const configs = r.records.filter((x) => x.event === "agent_run_config");
+    assert.equal(configs.length, 1);
+    assert.equal(configs[0]!.configHash, child.runConfig.configHash);
+
+    const hashes = r.records
+      .filter((x) => x.event === "agent_attempt_started" || x.event === "agent_attempt_completed")
+      .map((x) => x.configHash);
+
+    assert.equal(hashes.length, 3);
+    assert.deepEqual(new Set(hashes), new Set([child.runConfig.configHash]));
+  } finally {
+    await r.cleanup();
+  }
+});
+
+test("run config trace carries only hashes, names and numbers", async () => {
+  const r = await run(async () => GOOD);
+
+  try {
+    const child = await r.promise;
+    const record = r.records.find((x) => x.event === "agent_run_config")!;
+
+    assert.deepEqual(
+      Object.keys(record)
+        .filter((key) => !["time", "runId", "pid", "sequence", "event"].includes(key))
+        .sort(),
+      ["configHash", "profile", "promptHash", "promptVersion", "totalMs"],
+    );
+
+    assert.equal(record.promptVersion, child.runConfig.promptVersion);
+    assert.equal(record.totalMs, TOTAL_BUDGET_MS);
   } finally {
     await r.cleanup();
   }

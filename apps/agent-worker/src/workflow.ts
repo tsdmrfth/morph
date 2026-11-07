@@ -3,10 +3,11 @@ import { Workspace } from "./workspace.ts";
 import { sealSnapshot, verifyParent, type ParentSnapshot } from "./snapshot.ts";
 import { trace, traceSpan } from "../../build-worker/src/trace.ts";
 import { failureKindOf, type FailureKind } from "./failures.ts";
-import { Budget, MAX_TRANSIENT_RETRIES, TRANSIENT_WAITS_MS } from "./budget.ts";
+import { Budget } from "./budget.ts";
 import { FeedbackLog } from "./feedback.ts";
 import { compileSignature, escalate } from "./routing.ts";
 import { CODE_PROFILE, type StageProfile } from "./profiles.ts";
+import { createRunConfig } from "./runconfig.ts";
 
 export interface Attempt {
   attempt: number;
@@ -65,21 +66,37 @@ export async function generateSnapshot(task: AgentTask) {
   const attempts: Attempt[] = [];
   const feedback = new FeedbackLog();
   const profile = CODE_PROFILE; // The only stage today; later stages pick their own profile.
+
+  // Pinned once, before the first session. Repair attempts read it but nothing can change it.
+  const runConfig = createRunConfig({
+    profile,
+    totalMs: budget.totalMs,
+    maxRepairAttempts: MAX_REPAIR_ATTEMPTS,
+  });
+
+  trace("agent_run_config", {
+    configHash: runConfig.configHash,
+    promptHash: runConfig.promptHash,
+    promptVersion: runConfig.promptVersion,
+    profile: runConfig.profile,
+    totalMs: runConfig.budget.totalMs,
+  });
+
   let transientRetries = 0;
 
   const repairsUsed = () =>
     attempts.filter((item) => item.failure === "policy" || item.failure === "compile").length;
 
   try {
-    while (repairsUsed() < MAX_REPAIR_ATTEMPTS) {
+    while (repairsUsed() < runConfig.budget.maxRepairAttempts) {
       if (!budget.canAfford()) {
         trace("agent_budget_exhausted", { remainingMs: budget.remainingMs() });
         throw new Error("agent_budget_exhausted");
       }
 
       const attempt = repairsUsed() + 1;
-      const model = escalate(attempts, attempt === MAX_REPAIR_ATTEMPTS);
-      trace("agent_attempt_started", { model, attempt });
+      const model = escalate(attempts, attempt === runConfig.budget.maxRepairAttempts);
+      trace("agent_attempt_started", { model, attempt, configHash: runConfig.configHash });
 
       // Fresh SDK session each time. Validation feedback is bounded data.
       const prompt = JSON.stringify({
@@ -93,7 +110,7 @@ export async function generateSnapshot(task: AgentTask) {
       try {
         await traceSpan("agent_edit", { model, attempt }, () =>
           task.edit(workspace, model, prompt, task.report, {
-            timeoutMs: budget.sessionTimeoutMs(profile.timeoutMs),
+            timeoutMs: budget.sessionTimeoutMs(runConfig.budget.sessionCapMs),
             profile,
           }),
         );
@@ -101,11 +118,11 @@ export async function generateSnapshot(task: AgentTask) {
         const failure = failureKindOf(error);
         trace("agent_edit_failed", { model, attempt, failure });
 
-        if (failure !== "transient" || transientRetries >= MAX_TRANSIENT_RETRIES) {
+        if (failure !== "transient" || transientRetries >= runConfig.budget.maxTransientRetries) {
           throw error;
         }
 
-        const delay = TRANSIENT_WAITS_MS[transientRetries]!;
+        const delay = runConfig.budget.transientWaitsMs[transientRetries]!;
 
         if (!budget.canAfford(delay)) {
           trace("agent_budget_exhausted", { remainingMs: budget.remainingMs() });
@@ -189,6 +206,7 @@ export async function generateSnapshot(task: AgentTask) {
         sealSnapshot(task.outputRoot, task.parent, files, task.request, {
           ...validation,
           attempts,
+          runConfig,
         }),
       );
 
@@ -196,9 +214,10 @@ export async function generateSnapshot(task: AgentTask) {
         model,
         attempt,
         snapshotId: sealed.manifest.snapshotId,
+        configHash: runConfig.configHash,
       });
 
-      return { ...sealed, attempts, validation };
+      return { ...sealed, attempts, validation, runConfig };
     }
 
     throw new Error("agent_repair_exhausted");
