@@ -31,6 +31,7 @@ let sequence = 0;
 const id = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 
 const knownErrors = new Set([
+  "agent_timeout_failed",
   "command_timeout",
   "command_output_limit",
   "command_spawn_failed",
@@ -189,6 +190,7 @@ const words = new Set([
   "subtype",
   "command",
   "signal",
+  "failure",
 ]);
 
 function metadata(fields: Fields): Fields {

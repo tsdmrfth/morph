@@ -10,7 +10,7 @@ export interface Attempt {
   /** Stable outcome string, kept as-is for stored snapshot metadata. */
   outcome: string;
   stage: "static" | "runner" | "complete";
-  /** Set when the attempt failed and was retried. */
+  /** Set when the attempt failed. */
   failure?: FailureKind;
 }
 
