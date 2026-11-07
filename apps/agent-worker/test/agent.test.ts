@@ -180,7 +180,7 @@ test("SDK exposes only scoped MCP tools, no settings, sessions or permission byp
   }
 });
 
-test("self-repair escalates after two failures and seals a complete child only after runner success", async () => {
+test("a repeated failure escalates to Opus and a complete child is sealed only after runner success", async () => {
   const out = await mkdtemp(join(tmpdir(), "morph-output-"));
   const models: string[] = [];
   let checks = 0;
@@ -196,25 +196,24 @@ test("self-repair escalates after two failures and seals a complete child only a
 
         await ws.writeFile(
           "user-app/src/App.tsx",
-          models.length === 1 ? 'import "node:fs";' : "export default function App() { return 1; }",
+          models.length <= 2 ? 'import "node:fs";' : "export default function App() { return 1; }",
         );
       },
       validate: async () => {
-        if (++checks === 1) {
-          throw new RepairableValidationError("typecheck failed");
-        }
+        checks++;
 
         return { exported: true };
       },
     });
 
+    assert.equal(checks, 1);
     assert.deepEqual(models, ["sonnet", "sonnet", "opus"]);
 
     assert.deepEqual(
       child.attempts.map(({ stage, failure }) => ({ stage, failure })),
       [
         { stage: "static", failure: "policy" },
-        { stage: "runner", failure: "compile" },
+        { stage: "static", failure: "policy" },
         { stage: "complete", failure: undefined },
       ],
     );
@@ -304,9 +303,10 @@ test("exhausted repairs and operational validator failures never produce a valid
 test("edit failures are traced with their class and rethrown unchanged", async () => {
   const out = await mkdtemp(join(tmpdir(), "morph-output-"));
   const records: Record<string, unknown>[] = [];
+
   const failure = new AgentEditError(
-    "rate_limit",
-    "agent_rate_limit_failed:error_during_execution",
+    "authentication",
+    "agent_authentication_failed:error_during_execution",
   );
 
   try {
@@ -330,7 +330,7 @@ test("edit failures are traced with their class and rethrown unchanged", async (
     );
 
     const traced = records.find((record) => record.event === "agent_edit_failed");
-    assert.equal(traced?.failure, "transient");
+    assert.equal(traced?.failure, "fatal");
     assert.equal(traced?.model, "sonnet");
   } finally {
     await rm(out, { recursive: true, force: true });

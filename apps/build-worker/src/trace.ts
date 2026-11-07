@@ -54,6 +54,7 @@ const knownErrors = new Set([
   "agent_pipeline_failed",
   "agent_completion_uncertain",
   "agent_repair_exhausted",
+  "agent_budget_exhausted",
   "agent_result_missing",
   "unexpected_agent_tool",
   "snapshot_typecheck_failed",
@@ -177,6 +178,9 @@ const numbers = new Set([
   "issues",
   "messages",
   "exitCode",
+  "remainingMs",
+  "retry",
+  "waitMs",
 ]);
 
 const words = new Set([

@@ -3,15 +3,20 @@ import { Workspace } from "./workspace.ts";
 import { sealSnapshot, verifyParent, type ParentSnapshot } from "./snapshot.ts";
 import { trace, traceSpan } from "../../build-worker/src/trace.ts";
 import { failureKindOf, type FailureKind } from "./failures.ts";
+import { Budget, MAX_TRANSIENT_RETRIES, TRANSIENT_WAITS_MS } from "./budget.ts";
+import { FeedbackLog } from "./feedback.ts";
+import { compileSignature, escalate } from "./routing.ts";
 
 export interface Attempt {
   attempt: number;
   model: string;
   /** Stable outcome string, kept as-is for stored snapshot metadata. */
   outcome: string;
-  stage: "static" | "runner" | "complete";
+  stage: "edit" | "static" | "runner" | "complete";
   /** Set when the attempt failed. */
   failure?: FailureKind;
+  /** Content-free fingerprint of the failure, used to detect repeats. */
+  signature?: string;
 }
 
 export interface AgentTask {
@@ -24,12 +29,28 @@ export interface AgentTask {
     model: string,
     prompt: string,
     report?: (code: string) => Promise<void>,
+    run?: { timeoutMs: number },
   ): Promise<void>;
   report?(code: string): Promise<void>;
   validate(files: Source[]): Promise<Record<string, unknown>>;
+  /** Injectable for tests. Defaults: a fresh Budget and a real timer. */
+  budget?: Budget;
+  sleep?(ms: number): Promise<void>;
 }
 
-/** Three total attempts: Sonnet twice, Opus once after consecutive failures. */
+/** Repair attempts (policy/compile failures) per run. Transient retries do not count against this. */
+export const MAX_REPAIR_ATTEMPTS = 3;
+
+const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Routing by failure class:
+ * - policy / compile: repair in a new session; spends one of MAX_REPAIR_ATTEMPTS. Opus once a failure repeats.
+ * - transient (rate limit, overload, timeout): wait and rerun the same stage, at most MAX_TRANSIENT_RETRIES
+ *   per run, never spending a repair attempt.
+ * - fatal (authentication, quota, unknown): end the run with the original error.
+ * - budget gone before another session can usefully start: `agent_budget_exhausted`.
+ */
 export async function generateSnapshot(task: AgentTask) {
   verifyParent(task.parent);
 
@@ -38,31 +59,69 @@ export async function generateSnapshot(task: AgentTask) {
   }
 
   const workspace = await Workspace.create(task.parent.files, task.contract);
+  const budget = task.budget ?? new Budget();
+  const sleep = task.sleep ?? wait;
   const attempts: Attempt[] = [];
-  let feedback = "";
+  const feedback = new FeedbackLog();
+  let transientRetries = 0;
+
+  const repairsUsed = () =>
+    attempts.filter((item) => item.failure === "policy" || item.failure === "compile").length;
 
   try {
-    for (let index = 0; index < 3; index++) {
-      const model = index < 2 ? "sonnet" : "opus";
-      trace("agent_attempt_started", { model, attempt: index + 1 });
+    while (repairsUsed() < MAX_REPAIR_ATTEMPTS) {
+      if (!budget.canAfford()) {
+        trace("agent_budget_exhausted", { remainingMs: budget.remainingMs() });
+        throw new Error("agent_budget_exhausted");
+      }
+
+      const attempt = repairsUsed() + 1;
+      const model = escalate(attempts, attempt === MAX_REPAIR_ATTEMPTS);
+      trace("agent_attempt_started", { model, attempt });
 
       // Fresh SDK session each time. Validation feedback is bounded data.
       const prompt = JSON.stringify({
         request: task.request,
-        attempt: index + 1,
-        validationFeedback: feedback,
+        attempt,
+        validationFeedback: feedback.render(),
       });
 
       await task.report?.(`agent_${model}`);
 
       try {
-        await traceSpan("agent_edit", { model, attempt: index + 1 }, () =>
-          task.edit(workspace, model, prompt, task.report),
+        await traceSpan("agent_edit", { model, attempt }, () =>
+          task.edit(workspace, model, prompt, task.report, {
+            timeoutMs: budget.sessionTimeoutMs(),
+          }),
         );
       } catch (error) {
-        // PR 1 only classifies; edit failures still end the job.
-        trace("agent_edit_failed", { model, attempt: index + 1, failure: failureKindOf(error) });
-        throw error;
+        const failure = failureKindOf(error);
+        trace("agent_edit_failed", { model, attempt, failure });
+
+        if (failure !== "transient" || transientRetries >= MAX_TRANSIENT_RETRIES) {
+          throw error;
+        }
+
+        const delay = TRANSIENT_WAITS_MS[transientRetries]!;
+
+        if (!budget.canAfford(delay)) {
+          trace("agent_budget_exhausted", { remainingMs: budget.remainingMs() });
+          throw new Error("agent_budget_exhausted", { cause: error });
+        }
+
+        transientRetries++;
+
+        attempts.push({
+          attempt,
+          model,
+          outcome: "edit_transient_retry",
+          stage: "edit",
+          failure: "transient",
+        });
+
+        trace("agent_transient_retry", { model, attempt, retry: transientRetries, waitMs: delay });
+        await sleep(delay);
+        continue;
       }
 
       const files = await workspace.collect(); // New detached bytes; SDK is closed before validation.
@@ -81,14 +140,15 @@ export async function generateSnapshot(task: AgentTask) {
 
       if (issues.length) {
         await task.report?.("repair_static");
-        feedback = JSON.stringify(issues.slice(0, 30)).slice(0, 8000);
+        feedback.add("static", attempt, JSON.stringify(issues.slice(0, 30)));
 
         attempts.push({
-          attempt: index + 1,
+          attempt,
           model,
           outcome: "static_validation_failed",
           stage: "static",
           failure: "policy",
+          signature: [...new Set(issues.map((issue) => issue.code))].sort().join(","),
         });
 
         continue;
@@ -106,20 +166,21 @@ export async function generateSnapshot(task: AgentTask) {
         }
 
         await task.report?.("repair_compiler");
-        feedback = error.message.slice(0, 8000);
+        feedback.add("runner", attempt, error.message);
 
         attempts.push({
-          attempt: index + 1,
+          attempt,
           model,
           outcome: "runner_validation_failed",
           stage: "runner",
           failure: "compile",
+          signature: compileSignature(error.message),
         });
 
         continue;
       }
 
-      attempts.push({ attempt: index + 1, model, outcome: "passed", stage: "complete" });
+      attempts.push({ attempt, model, outcome: "passed", stage: "complete" });
 
       const sealed = await traceSpan("seal_snapshot", {}, () =>
         sealSnapshot(task.outputRoot, task.parent, files, task.request, {
@@ -130,7 +191,7 @@ export async function generateSnapshot(task: AgentTask) {
 
       trace("agent_attempt_completed", {
         model,
-        attempt: index + 1,
+        attempt,
         snapshotId: sealed.manifest.snapshotId,
       });
 

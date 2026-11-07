@@ -4,6 +4,7 @@ import { agentEnv, type AgentAuth } from "./auth.ts";
 import type { Workspace } from "./workspace.ts";
 import { createHash } from "node:crypto";
 import { AgentEditError, classifyAgentDetail } from "./failures.ts";
+import { SESSION_CAP_MS } from "./budget.ts";
 import { trace, traceSpan, safeErrorChain } from "../../build-worker/src/trace.ts";
 
 export const TOOL_NAMES = ["list_dir", "read_file", "write_file"].map(
@@ -149,15 +150,23 @@ export function claudeOptions(
   };
 }
 
+export interface ClaudeRunOptions {
+  /** Session ceiling in ms; the workflow passes min(180 s, remaining budget). */
+  timeoutMs?: number;
+  /** Injectable SDK entry point, for tests only. */
+  query?: typeof query;
+}
+
 export async function runClaude(
   workspace: Workspace,
   auth: AgentAuth,
   model: string,
   prompt: string,
   report?: (code: string) => Promise<void>,
+  run: ClaudeRunOptions = {},
 ) {
   return traceSpan("sdk_session", { model }, () =>
-    runClaudeSession(workspace, auth, model, prompt, report),
+    runClaudeSession(workspace, auth, model, prompt, report, run),
   );
 }
 
@@ -166,15 +175,16 @@ async function runClaudeSession(
   auth: AgentAuth,
   model: string,
   prompt: string,
-  report?: (code: string) => Promise<void>,
+  report: ((code: string) => Promise<void>) | undefined,
+  run: ClaudeRunOptions,
 ) {
   const abortController = new AbortController();
-  const timeout = setTimeout(() => abortController.abort(), 180_000);
+  const timeout = setTimeout(() => abortController.abort(), run.timeoutMs ?? SESSION_CAP_MS);
   let stream: ReturnType<typeof query> | undefined;
   let success = false;
 
   try {
-    stream = query({
+    stream = (run.query ?? query)({
       prompt,
       options: { ...claudeOptions(workspace, auth, model, report), abortController },
     });
@@ -203,6 +213,11 @@ async function runClaudeSession(
 
         if (!success) {
           const detail = message.subtype === "success" ? message.result : message.errors.join(" ");
+
+          if (abortController.signal.aborted) {
+            // Our own abort (session timeout / budget cap) surfaced as a result message.
+            throw new AgentEditError("timeout", "agent_timeout_failed");
+          }
 
           const kind = classifyAgentDetail(detail);
 
