@@ -54,14 +54,14 @@ yapılan değerlendirmenin ve önerilen yönün kaydıdır).
 - [x] Mevcut testler aynen geçer; sınıflandırma için birim testleri
 
 #### PR 2: Bütçe ve sınıfa bağlı yönlendirme
-- [ ] `Budget` sınıfı; `runClaudeSession` süresi `min(180_000, kalan)` olur
-- [ ] Yönlendirme tablosu: policy/compile → onarım (hak harcar); aynı kod 2. kez → Opus; transient → aynı aşamayı bekleyip tekrarla (en çok 2, hak harcamaz); fatal → bitir; bütçe bitti → `agent_budget_exhausted`
-- [ ] Birikimli ve tekilleştirilmiş geri bildirim (8000 karakter sınırı içinde)
-- [ ] Opus kararı `escalate(history)` fonksiyonuna taşınır
-- [ ] Testler: transient hak harcamaz, bütçe bitişi kontrollü hata, tekrarlayan hatada yükselme
+- [x] `Budget` sınıfı; `runClaudeSession` süresi `min(180_000, kalan)` olur
+- [x] Yönlendirme tablosu: policy/compile → onarım (hak harcar); aynı kod 2. kez → Opus; transient → aynı aşamayı bekleyip tekrarla (en çok 2, hak harcamaz); fatal → bitir; bütçe bitti → `agent_budget_exhausted`
+- [x] Birikimli ve tekilleştirilmiş geri bildirim (8000 karakter sınırı içinde)
+- [x] Opus kararı `escalate(history)` fonksiyonuna taşınır
+- [x] Testler: transient hak harcamaz, bütçe bitişi kontrollü hata, tekrarlayan hatada yükselme
 - [x] **Sınıflandırma düzeltmesi (Opus review bulgusu, PR 2'den önce şart; commit'ler `2570e77`, `e274e6b`):** `classifyAgentDetail` içinde `token` çok geniş; "rate limit ... output tokens per minute", "max_tokens exceeded", "prompt is too long: N tokens" şu an `authentication` (fatal) çıkıyor. rate_limit/overloaded (HTTP 529 → transient) önce kontrol edilsin; auth şuna daraltılsın: `/\b(log.?in|unauthori[sz]ed|credential|api.?key|(invalid|expired|missing)\W+(\w+\W+)?token|oauth)\b/i`. `failures.test.ts` içindeki `"rate limit: bad token"` → authentication beklentisi buna göre güncellenmeli
-- [ ] Timeout dönüşümü (`claude.ts`) şu an test edilemiyor; `Budget`/enjekte edilebilir `query` ile testlenebilir yap
-- [ ] Bekleme/üst sınır konservatif (rate limit yükünü artırmasın)
+- [x] Timeout dönüşümü (`claude.ts`) şu an test edilemiyor; `Budget`/enjekte edilebilir `query` ile testlenebilir yap
+- [x] Bekleme/üst sınır konservatif (rate limit yükünü artırmasın)
 
 #### PR 3: Aşama başına yetenek profili
 - [ ] `StageProfile` (name, tools, systemPrompt, maxTurns, timeoutMs)
@@ -142,3 +142,11 @@ yapılan değerlendirmenin ve önerilen yönün kaydıdır).
   high load, 5xx, bağlantı hatası, timeout metni dahil) — `apps/build-worker/src/trace.ts` izin listesini
   değiştirmemek için ayrı bir transient türü eklenmedi; çıplak 429/529 yalnız API Error/status/HTTP ipucuyla
   sayılır. Sıradaki: Budget, yönlendirme tablosu, birikimli geri bildirim, `escalate(history)`, testler.
+- 2026-11-07: PR 2 kodu tamamlandı (`8647c7e`..`8966740`), Opus review sonrası düzeltildi; test 34/34.
+  Sabitler: toplam bütçe 15 dk (oturum/bekleme başlatmayı sınırlar, süren doğrulamayı kesmez), oturum üst sınırı
+  180 sn, 30 sn'den az kalınca yeni oturum yok, transient yeniden deneme run başına en çok 2 (bekleme 30 sn, 90 sn).
+  Opus: aynı hata imzası (statik kod kümesi / TS kod kümesi) 2. kez gelince ve son onarım hakkında (eski davranış
+  korunarak). abort sonrası gelen hata sonucu artık timeout sayılır. Trace izin listesine yalnız sayısal alanlar
+  (`remainingMs`, `retry`, `waitMs`) ve `agent_budget_exhausted` eklendi. Bilinen sınırlar: geri bildirim 8000
+  karakter prompt'a gömülmeden önce ölçülür; transient bekleme sırasında mobile ilerleme kodu gönderilmez.
+  Merge henüz yapılmadı.
