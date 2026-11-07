@@ -14,6 +14,9 @@ export function compileSignature(message: string): string {
   return createHash("sha256").update(normalized).digest("hex").slice(0, 12);
 }
 
+/** The two models a run may use, in one place so the run config records exactly what routing can pick. */
+export const MODELS = Object.freeze({ initial: "sonnet", escalated: "opus" } as const);
+
 const key = (attempt: Attempt) => `${attempt.stage}:${attempt.signature}`;
 
 /**
@@ -23,25 +26,28 @@ const key = (attempt: Attempt) => `${attempt.stage}:${attempt.signature}`;
  * used it stays. Transient edit failures say nothing
  * about the model's ability and are ignored.
  */
-export function escalate(history: readonly Attempt[], finalAttempt = false): "sonnet" | "opus" {
+export function escalate(
+  history: readonly Attempt[],
+  finalAttempt = false,
+): typeof MODELS.initial | typeof MODELS.escalated {
   const repairs = history.filter(
     (attempt) =>
       (attempt.failure === "policy" || attempt.failure === "compile") && attempt.signature,
   );
 
   if (finalAttempt || history.some((attempt) => attempt.model === "opus")) {
-    return "opus";
+    return MODELS.escalated;
   }
 
   const seen = new Set<string>();
 
   for (const attempt of repairs) {
     if (seen.has(key(attempt))) {
-      return "opus";
+      return MODELS.escalated;
     }
 
     seen.add(key(attempt));
   }
 
-  return "sonnet";
+  return MODELS.initial;
 }

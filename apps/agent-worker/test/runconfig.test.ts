@@ -1,0 +1,53 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { CODE_PROFILE, PLAN_PROFILE } from "../src/profiles.ts";
+import { createRunConfig } from "../src/runconfig.ts";
+import { MODELS } from "../src/routing.ts";
+
+const input = { profile: CODE_PROFILE, totalMs: 900_000, maxRepairAttempts: 3 };
+
+test("a run config pins prompt identity, stages, budget and models", () => {
+  const config = createRunConfig(input);
+  assert.equal(config.profile, "code");
+  assert.match(config.promptHash, /^[a-f0-9]{64}$/);
+  assert.equal(config.promptVersion, `code-${config.promptHash.slice(0, 12)}`);
+  assert.deepEqual(config.stages, { plan: false, testWriter: false });
+  assert.equal(config.budget.totalMs, 900_000);
+  assert.equal(config.budget.maxRepairAttempts, 3);
+  assert.deepEqual(config.models, { initial: MODELS.initial, escalated: MODELS.escalated });
+  assert.match(config.configHash, /^[a-f0-9]{64}$/);
+});
+
+test("the same inputs give the same hash and any change gives another", () => {
+  const base = createRunConfig(input).configHash;
+  assert.equal(createRunConfig({ ...input }).configHash, base);
+  assert.notEqual(createRunConfig({ ...input, totalMs: 1 }).configHash, base);
+  assert.notEqual(createRunConfig({ ...input, maxRepairAttempts: 2 }).configHash, base);
+  assert.notEqual(createRunConfig({ ...input, stages: { plan: true } }).configHash, base);
+  assert.notEqual(createRunConfig({ ...input, profile: PLAN_PROFILE }).configHash, base);
+
+  const edited = { ...CODE_PROFILE, systemPrompt: CODE_PROFILE.systemPrompt + " " };
+  const changed = createRunConfig({ ...input, profile: edited });
+  assert.notEqual(changed.promptHash, createRunConfig(input).promptHash);
+  assert.notEqual(changed.configHash, base);
+});
+
+test("a run config is deeply frozen", () => {
+  const config = createRunConfig(input) as unknown as {
+    profile: string;
+    stages: { plan: boolean };
+    budget: { totalMs: number; transientWaitsMs: number[] };
+    models: { initial: string };
+  };
+
+  assert.throws(() => (config.profile = "plan"), TypeError);
+  assert.throws(() => (config.stages.plan = true), TypeError);
+  assert.throws(() => (config.budget.totalMs = 1), TypeError);
+  assert.throws(() => config.budget.transientWaitsMs.push(1), TypeError);
+  assert.throws(() => (config.models.initial = "opus"), TypeError);
+});
+
+test("a run config holds no request text or secrets, only names, numbers, flags and hashes", () => {
+  const text = JSON.stringify(createRunConfig(input));
+  assert(!text.includes(CODE_PROFILE.systemPrompt.slice(0, 40)));
+});

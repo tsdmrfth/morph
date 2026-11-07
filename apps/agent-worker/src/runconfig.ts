@@ -1,0 +1,92 @@
+import { createHash } from "node:crypto";
+import {
+  MIN_SESSION_MS,
+  MAX_TRANSIENT_RETRIES,
+  SESSION_CAP_MS,
+  TRANSIENT_WAITS_MS,
+} from "./budget.ts";
+import type { StageProfile } from "./profiles.ts";
+import { MODELS } from "./routing.ts";
+
+/** Stages that may run. Later stages ship dark: a flag flips here, never mid-run. */
+export interface StageFlags {
+  plan: boolean;
+  testWriter: boolean;
+}
+
+export const DEFAULT_STAGE_FLAGS: Readonly<StageFlags> = Object.freeze({
+  plan: false,
+  testWriter: false,
+});
+
+export interface RunConfig {
+  schemaVersion: 1;
+  /** The stage whose profile and prompt this run used. */
+  profile: string;
+  /** Readable prompt identity: profile name plus the start of the prompt hash. */
+  promptVersion: string;
+  /** sha256 of the profile's system prompt, so a changed prompt is a different config. */
+  promptHash: string;
+  stages: StageFlags;
+  budget: {
+    totalMs: number;
+    sessionCapMs: number;
+    minSessionMs: number;
+    maxTransientRetries: number;
+    transientWaitsMs: readonly number[];
+    maxRepairAttempts: number;
+  };
+  models: { initial: string; escalated: string };
+  /** sha256 of the canonical JSON of every field above. */
+  configHash: string;
+}
+
+export interface RunConfigInput {
+  profile: StageProfile;
+  totalMs: number;
+  maxRepairAttempts: number;
+  stages?: Partial<StageFlags>;
+}
+
+const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
+
+function deepFreeze<T>(value: T): T {
+  if (value && typeof value === "object" && !Object.isFrozen(value)) {
+    Object.freeze(value);
+
+    for (const child of Object.values(value)) {
+      deepFreeze(child);
+    }
+  }
+
+  return value;
+}
+
+/**
+ * Pins everything that decides how a run behaves. Built once when the request is accepted and deeply
+ * frozen, so repair attempts cannot change the prompt, budget, stages or models mid-run. Holds only
+ * names, numbers, flags and hashes: no request text, source or credentials.
+ */
+export function createRunConfig(input: RunConfigInput): Readonly<RunConfig> {
+  const promptHash = sha256(input.profile.systemPrompt);
+
+  const body = {
+    schemaVersion: 1 as const,
+    profile: input.profile.name,
+    promptVersion: `${input.profile.name}-${promptHash.slice(0, 12)}`,
+    promptHash,
+    stages: { ...DEFAULT_STAGE_FLAGS, ...input.stages },
+    budget: {
+      totalMs: input.totalMs,
+      sessionCapMs: SESSION_CAP_MS,
+      minSessionMs: MIN_SESSION_MS,
+      maxTransientRetries: MAX_TRANSIENT_RETRIES,
+      transientWaitsMs: [...TRANSIENT_WAITS_MS],
+      maxRepairAttempts: input.maxRepairAttempts,
+    },
+    models: { initial: MODELS.initial, escalated: MODELS.escalated },
+  };
+
+  // Keys are inserted in a fixed order above, so this JSON is canonical for hashing.
+  return deepFreeze({ ...body, configHash: sha256(JSON.stringify(body)) });
+}
