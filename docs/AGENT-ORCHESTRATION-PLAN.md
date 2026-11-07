@@ -1,0 +1,137 @@
+# Agent orkestrasyonu ve araç entegrasyonu: yapılacaklar
+
+Tarih: 7 Kasım 2026
+Durum: Başlandı (ilerleme için aşağıdaki onay kutularına bakın).
+İlgili doküman: [AGENT-TOOLING-PLAN.md](AGENT-TOOLING-PLAN.md) (orijinal plan; bu doküman onun üzerine
+yapılan değerlendirmenin ve önerilen yönün kaydıdır).
+
+## Kararlar (konuşmadan çıkan sonuçlar)
+
+- Akışı yöneten şey worker'daki **deterministik durum makinesi** olmalı; LLM orkestratör olmamalı.
+- Context7 runtime adaptörü yerine **build-time capability pack** tercih edilir: shell binary'sindeki
+  her native paket için sürüme kilitli, küratörlü tip + kısa not + örnek paketi; manifestle aynı hash'e
+  bağlı, agent'a salt okunur verilir. Context7 yalnız pack üretiminde geliştirici aracı olarak kullanılır.
+  Runtime doküman servisi yalnız kütüphane kümesi kapalı olmaktan çıkarsa düşünülür.
+- Spec Kit yerine **yapılandırılmış JSON plan adımı** (dürüstçe "plan adımı" diye adlandırılır).
+  Spec Kit'e yalnız eval verisi bir açığı gösterirse dönülür.
+- Ponytail: sabit sürümlü skill/prompt içeriği; en ucuz parça, erken yapılır.
+- Doğrulama katmanı (tip, deprecation lint, runner, sürümlü güvenilir test paketi, kriter başına
+  `passed/failed/not_run`, zorunlu kontrol geçmezse yayın yok) ve manifest sözleşmesi aynen korunur.
+- Hiçbir aracın etkisi ölçülmeden açılmaz; **eval seti ve baseline en başta** kurulur.
+- Netleştirme (belirsiz istekte kullanıcıya soru) ürün kararı olarak öne çıkar; mobil bağımlılık
+  olarak planlanır.
+- Best-of-N ve dosya bazlı paralel kodlama varsayılan değil; yalnız eval gösterirse.
+- Aşamalar SDK subagent'larıyla değil, worker seviyesinde ayrı oturumlarla çalışır.
+
+## Mevcut kod bulguları (apps/agent-worker)
+
+1. `task.edit` hataları (zaman aşımı, rate limit, execution) tüm işi `agent_pipeline_failed` ile bitirir;
+   yalnız `RepairableValidationError` ve statik sorunlar yeniden denenir.
+2. Hata sınıfı mesaj stringi + regex ile ayrılıyor (`claude.ts`, `runClaudeSession`); tipli değil.
+3. `feedback` tek string, her denemede üzerine yazılır; önceki hatalar ve tekrarlar kaybolur.
+4. Opus yükseltmesi sayaca bağlı (`index < 2 ? "sonnet" : "opus"`).
+5. Toplam bütçe yok; en kötü durum 3 × 180 sn + 3 doğrulama.
+6. `TOOL_NAMES`, `SYSTEM_PROMPT`, `claudeOptions` global/tek rol; aşama başına izin listesi yok.
+7. Olumlu: `Workspace` denemeler arasında yaşar (onarım önceki yazılanın üstüne gider); `report` kodları
+   mobil ilerlemeye bağlı; `edit` ve `validate` enjekte edilebilir.
+8. Kalıcı aşama durumu yok; iş yeniden claim edilirse baştan başlar (şimdilik kabul edilebilir).
+
+## Yapılacaklar
+
+### 0. Değerlendirme (eval) seti: her şeyden önce
+- [ ] 20-30 gerçek istek, sabit parent snapshot'lar, geçti/kaldı kriterleri
+- [ ] Tamamlanma başarısı, mevcut davranışın korunması, süre, token/maliyet ölçümü
+- [ ] Baseline (mevcut akış) sonuçlarını kaydet
+- [ ] Süre/maliyet için üst sınır hipotezi belirle
+- [ ] Negatif test seti: prompt injection içeren doküman, keyfi URL, secret desenleri, eşzamanlı istek karışması
+
+### 1. Orkestrasyon (apps/agent-worker)
+
+#### PR 1: Tipli sonuçlar, davranış değişmeden (kod yazıldı, commit/merge bekliyor: dal `refactor/agent-typed-failures`)
+- [x] `AgentEditError` (kind: `rate_limit` | `timeout` | `authentication` | `execution`); regex tek yerde
+- [x] `Failure` birleşim tipi: `policy` | `compile` | `transient` | `fatal`
+- [x] `AttemptRecord` (attempt, model, stage, outcome); `attempts` bu kayıtlardan oluşur, `sealSnapshot` şeması geriye uyumlu genişler
+- [x] Mevcut testler aynen geçer; sınıflandırma için birim testleri
+
+#### PR 2: Bütçe ve sınıfa bağlı yönlendirme
+- [ ] `Budget` sınıfı; `runClaudeSession` süresi `min(180_000, kalan)` olur
+- [ ] Yönlendirme tablosu: policy/compile → onarım (hak harcar); aynı kod 2. kez → Opus; transient → aynı aşamayı bekleyip tekrarla (en çok 2, hak harcamaz); fatal → bitir; bütçe bitti → `agent_budget_exhausted`
+- [ ] Birikimli ve tekilleştirilmiş geri bildirim (8000 karakter sınırı içinde)
+- [ ] Opus kararı `escalate(history)` fonksiyonuna taşınır
+- [ ] Testler: transient hak harcamaz, bütçe bitişi kontrollü hata, tekrarlayan hatada yükselme
+- [ ] **Sınıflandırma düzeltmesi (Opus review bulgusu, PR 2'den önce şart):** `classifyAgentDetail` içinde `token` çok geniş; "rate limit ... output tokens per minute", "max_tokens exceeded", "prompt is too long: N tokens" şu an `authentication` (fatal) çıkıyor. rate_limit/overloaded (HTTP 529 → transient) önce kontrol edilsin; auth şuna daraltılsın: `/\b(log.?in|unauthori[sz]ed|credential|api.?key|(invalid|expired|missing)\W+(\w+\W+)?token|oauth)\b/i`. `failures.test.ts` içindeki `"rate limit: bad token"` → authentication beklentisi buna göre güncellenmeli
+- [ ] Timeout dönüşümü (`claude.ts`) şu an test edilemiyor; `Budget`/enjekte edilebilir `query` ile testlenebilir yap
+- [ ] Bekleme/üst sınır konservatif (rate limit yükünü artırmasın)
+
+#### PR 3: Aşama başına yetenek profili
+- [ ] `StageProfile` (name, tools, systemPrompt, maxTurns, timeoutMs)
+- [ ] `claudeOptions`, hook ve başlangıç araç kontrolü aynı `profile.tools` listesinden beslenir
+- [ ] `code` profili (bugünkü davranış birebir) ve `plan` profili (yalnız `list_dir`, `read_file`)
+- [ ] Test: `plan` profilinde `write_file` reddedilir (hook + başlangıç kontrolü)
+
+#### PR 4: Run config kaydı
+- [ ] Değişmez `RunConfig` (promptVersion/hash, aşama flag'leri, bütçe, modeller) istek başında sabitlenir
+- [ ] `sealSnapshot` metadatasına ve trace olaylarına yazılır; onarım sırasında değişmez
+
+#### Sonrası
+- [ ] Plan aşaması: `plan` profiliyle yapılandırılmış JSON (değişecek dosyalar, sabit ID'li kabul kriterleri, gereken paketler, doğrulama yolu, belirsizlik bayrağı); doğrulanamazsa kontrollü hata
+- [ ] Test yazarı aşaması: kodlayıcıdan ayrı oturum, kodu görmez; testler kodlamadan önce dondurulur, OTA'ya girmez
+- [ ] Kriter ↔ test eşleştirmesi ve kriter başına `passed/failed/not_run` raporu; zorunlu kontrol geçmezse yayın yok
+- [ ] `awaiting_user` durumu (DB şeması + mobil takip akışı); o zamana kadar belirsiz istek açıklayıcı sonuçla durur
+- [ ] Kalıcı aşama durumu (`agent_requests` sütunu veya tablo) ve yeniden claim sonrası devam
+- [ ] Aşama geçiş olayları: iç log + mobil istek durumu (teknik araç adı yok)
+- [ ] Hata sınıfı: plan hatası → yalnız plan aşaması yeniden çalışır
+
+### 2. Runtime uyumluluk manifesti ve capability pack
+- [ ] Build'in sürümlü manifest üretmesi (`baseShellCommit`, `runtimeVersion`, `dependencyLockHash`, platform, tam sürümler, native modüller, build izinleri, izinli import yolları); hash'in build/snapshot kaydına bağlanması
+- [ ] Worker'ın parent ile eşleşmeyi doğrulaması; agent'ın manifesti değiştirememesi
+- [ ] Legacy parent (manifestsiz): mevcut React/React Native politikası, yeni native import reddedilir
+- [ ] `SYSTEM_PROMPT` import/native kuralları manifestten türetilir
+- [ ] Validator ve runner aynı manifesti kullanır; typecheck bağımlılıkları sürümlerle eşleşir
+- [ ] Capability pack üretimi (tip + kısa not + 2-3 çalışan örnek, sürüme kilitli, manifestle aynı hash)
+- [ ] Pack'in agent'a salt okunur verilmesi (workspace okuma sınırlarını genişletmeden)
+- [ ] Manifest doğrulayıcısı için olumlu/olumsuz fixture'lar
+
+### 3. Ponytail
+- [ ] Kaynak, sürüm/commit, lisans, dosya özetlerini kaydet (Revpact kurulumu başlangıç referansı)
+- [ ] Sabit içerik `code` profilinin prompt'una sürüm kaydıyla eklenir; onarım oturumları aynı sürümü alır
+- [ ] Kısalık için izin akışı, hata yönetimi, erişilebilirlik, doğrulama çıkarılamaz
+- [ ] Çalışma anında içerik hash doğrulaması
+- [ ] Eval'de etkisini ölç
+
+### 4. Doğrulama genişletmesi
+- [ ] Tip bilgili lint + deprecation kuralları (TS derlemesi tek başına yetmez)
+- [ ] Native izin build yapılandırmasının runtime izin akışından ayrı doğrulanması
+- [ ] Sürümlü, agent'ın değiştiremediği güvenilir regresyon/native izin test paketi
+- [ ] Cihaz kanıtı: platform, runtime, snapshot/senaryoyla ilişkili; değişen davranış için eski sonuç geçerli sayılmaz
+- [ ] Kod ve doğrulama kurallarının/test altyapısının agent tarafından değiştirilememesi
+
+### 5. Gözlemlenebilirlik ve devreye alma
+- [ ] Skill/plan sürümü, plan kimliği, kontrol sonuçları, süre, maliyet/token kaydı; loglarda secret/gereksiz içerik yok
+- [ ] Önce yayın kapalı değerlendirme ortamı; eski/yeni akışı aynı parent ve isteklerle karşılaştır
+- [ ] Araç başına ayrı feature flag; istek başında sabitle; kapatmak doğrulama/import politikasını gevşetmesin; geri dönüşte yeni isteklerde önceki doğrulanmış akış
+- [ ] Sayısal eşikleri baseline'dan sonra, kontrollü devreye almadan önce belirle
+
+### 6. Teslim B: kamera destekli runtime (mobil altyapı işine bağlı)
+- [ ] Kamera paketi, platform izinleri, shell binary'si ve bu build'e bağlı manifest
+- [ ] İzin verme/reddetme/tekrar isteyememe/ekrandan çıkış senaryoları; gerçek cihaz kontrolleri
+- [ ] Kamera özelliği eval setine eklenir
+
+### 7. Açık sorular / sonraya
+- [ ] Best-of-N yalnız zorlu/Opus kademesinde denensin mi (eval'e göre)
+- [ ] Plan ve sınıflandırma için daha ucuz model (eval'de kalite düşmüyorsa)
+- [ ] Çok ekranlı özellikte dosya bazlı paralel kodlama (eval'e göre)
+- [ ] Orijinal plandaki küçük düzeltmeler: teslim A'yı alt aşamalara bölmek, kabul kriterlerine minimum negatif test kapsamı eklemek, sabitlenen içeriğin çalışma anı bütünlük kontrolü
+- [ ] Spec Kit ancak eval açık gösterirse: önce go/no-go kriteri ve izole spike
+
+## İlerleme günlüğü
+
+- 2026-11-07: Plan kaydedildi. PR 1 başlatıldı.
+- 2026-11-07: PR 1 kodu tamamlandı (`src/failures.ts`, `claude.ts`, `workflow.ts`, `test/failures.test.ts`);
+  test 14/14, typecheck, lint, prettier temiz. Not: `Failure` birleşim tipi `FailureKind` olarak,
+  `AttemptRecord` ise mevcut `Attempt` arayüzünün `stage`/`failure` alanlarıyla genişletilmesi olarak uygulandı;
+  `outcome` stringleri geriye uyum için aynı. `task.edit` hataları hâlâ işi bitirir (yalnız `agent_edit_failed` trace'i eklendi);
+  yönlendirme PR 2'de. Henüz commit edilmedi. Sıradaki: PR 2.
+- 2026-11-07: PR 1 commit `b283f9e`; Opus review sonrası düzeltme commit'i: `failure` trace allowlist'e,
+  `agent_timeout_failed` knownErrors'a eklendi, attempts ve agent_edit_failed testleri eklendi, yorum düzeltildi.
+  Sınıflandırma regex bulguları PR 2'ye taşındı (yukarıya bakın). Merge henüz yapılmadı.
