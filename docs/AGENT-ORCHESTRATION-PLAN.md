@@ -64,10 +64,10 @@ yapılan değerlendirmenin ve önerilen yönün kaydıdır).
 - [x] Bekleme/üst sınır konservatif (rate limit yükünü artırmasın)
 
 #### PR 3: Aşama başına yetenek profili
-- [ ] `StageProfile` (name, tools, systemPrompt, maxTurns, timeoutMs)
-- [ ] `claudeOptions`, hook ve başlangıç araç kontrolü aynı `profile.tools` listesinden beslenir
-- [ ] `code` profili (bugünkü davranış birebir) ve `plan` profili (yalnız `list_dir`, `read_file`)
-- [ ] Test: `plan` profilinde `write_file` reddedilir (hook + başlangıç kontrolü)
+- [x] `StageProfile` (name, tools, systemPrompt, maxTurns, timeoutMs)
+- [x] `claudeOptions`, hook ve başlangıç araç kontrolü aynı `profile.tools` listesinden beslenir
+- [x] `code` profili (bugünkü davranış birebir) ve `plan` profili (yalnız `list_dir`, `read_file`)
+- [x] Test: `plan` profilinde `write_file` reddedilir (hook + başlangıç kontrolü)
 
 #### PR 4: Run config kaydı
 - [ ] Değişmez `RunConfig` (promptVersion/hash, aşama flag'leri, bütçe, modeller) istek başında sabitlenir
@@ -150,3 +150,11 @@ yapılan değerlendirmenin ve önerilen yönün kaydıdır).
   (`remainingMs`, `retry`, `waitMs`) ve `agent_budget_exhausted` eklendi. Bilinen sınırlar: geri bildirim 8000
   karakter prompt'a gömülmeden önce ölçülür; transient bekleme sırasında mobile ilerleme kodu gönderilmez.
   Merge henüz yapılmadı.
+- 2026-11-08: PR 3 kodu tamamlandı (dal `refactor/agent-stage-profiles`), Opus review sonrası düzeltildi; test 40/40.
+  `src/profiles.ts`: dondurulmuş `StageProfile`; `claudeOptions`, PreToolUse hook'u, MCP sunucusunun kayıtlı araçları
+  ve oturum başı `init` araç kontrolü yalnız `profile.tools`'tan türetilir. `code` profili bugünkü davranışla
+  birebir (prompt metni aynı, 16 tur, 180 sn); `plan` profili yalnız `list_dir`/`read_file` (8 tur, 120 sn; değerler
+  plan aşaması gelene kadar kullanılmıyor, o zaman ayarlanır). `timeoutMs` profilde sert üst sınırdır: workflow
+  `budget.sessionTimeoutMs(profile.timeoutMs)` verir (min(profil, kalan) korunur), `runClaude` ayrıca
+  min(çağıran, profil) uygular. `plan` profilinde `write_file` dört katmanda kapalı: kayıtlı değil, allowedTools'ta
+  yok, hook reddeder, init kontrolü reddeder. Workflow şimdilik yalnız `code` profilini kullanır. Merge henüz yapılmadı.
