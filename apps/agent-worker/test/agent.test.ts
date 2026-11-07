@@ -304,6 +304,7 @@ test("exhausted repairs and operational validator failures never produce a valid
 test("edit failures are traced with their class and rethrown unchanged", async () => {
   const out = await mkdtemp(join(tmpdir(), "morph-output-"));
   const records: Record<string, unknown>[] = [];
+
   const failure = new AgentEditError(
     "rate_limit",
     "agent_rate_limit_failed:error_during_execution",
