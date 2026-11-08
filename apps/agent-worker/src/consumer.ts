@@ -4,7 +4,12 @@ import type { Tables } from "@morph/db";
 import { assert, result, startHeartbeat, type Client } from "../../build-worker/src/common.ts";
 import { loadSnapshot, storeChild } from "../../build-worker/src/snapshots.ts";
 import { validateInRunner, SnapshotValidationError } from "../../build-worker/src/materialize.ts";
-import { generateSnapshot, RepairableValidationError, type AgentTask } from "./workflow.ts";
+import {
+  generateSnapshot,
+  recordedValidation,
+  RepairableValidationError,
+  type AgentTask,
+} from "./workflow.ts";
 import { hash, inventory, readSnapshot } from "./snapshot.ts";
 import { trace, traceSpan, safeErrorChain, withTrace } from "../../build-worker/src/trace.ts";
 
@@ -147,11 +152,11 @@ async function processAgentJobInner(
       () =>
         storeChild(client, {
           ...verified,
-          validation: {
-            ...generated.validation,
-            attempts: generated.attempts,
-            runConfig: generated.runConfig,
-          },
+          validation: recordedValidation(
+            generated.validation,
+            generated.attempts,
+            generated.runConfig,
+          ),
         }),
     );
 

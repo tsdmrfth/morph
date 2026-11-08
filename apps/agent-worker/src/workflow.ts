@@ -7,7 +7,7 @@ import { Budget } from "./budget.ts";
 import { FeedbackLog } from "./feedback.ts";
 import { compileSignature, escalate } from "./routing.ts";
 import { CODE_PROFILE, type StageProfile } from "./profiles.ts";
-import { createRunConfig } from "./runconfig.ts";
+import { createRunConfig, type RunConfig } from "./runconfig.ts";
 
 export interface Attempt {
   attempt: number;
@@ -203,11 +203,13 @@ export async function generateSnapshot(task: AgentTask) {
       attempts.push({ attempt, model, outcome: "passed", stage: "complete" });
 
       const sealed = await traceSpan("seal_snapshot", {}, () =>
-        sealSnapshot(task.outputRoot, task.parent, files, task.request, {
-          ...validation,
-          attempts,
-          runConfig,
-        }),
+        sealSnapshot(
+          task.outputRoot,
+          task.parent,
+          files,
+          task.request,
+          recordedValidation(validation, attempts, runConfig),
+        ),
       );
 
       trace("agent_attempt_completed", {
@@ -224,6 +226,18 @@ export async function generateSnapshot(task: AgentTask) {
   } finally {
     await workspace.dispose();
   }
+}
+
+/**
+ * The validation record kept with a snapshot, both sealed locally and stored: the validator's own output
+ * plus the attempts and the pinned run config. The run's own fields win over anything the validator returns.
+ */
+export function recordedValidation(
+  validation: Record<string, unknown>,
+  attempts: readonly Attempt[],
+  runConfig: RunConfig,
+) {
+  return { ...validation, attempts, runConfig };
 }
 
 export class RepairableValidationError extends Error {}

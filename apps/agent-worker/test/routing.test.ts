@@ -7,7 +7,12 @@ import { Budget, MIN_SESSION_MS, TOTAL_BUDGET_MS, TRANSIENT_WAITS_MS } from "../
 import { AgentEditError } from "../src/failures.ts";
 import { FEEDBACK_LIMIT, FeedbackLog } from "../src/feedback.ts";
 import { compileSignature, escalate } from "../src/routing.ts";
-import { generateSnapshot, RepairableValidationError, type Attempt } from "../src/workflow.ts";
+import {
+  generateSnapshot,
+  recordedValidation,
+  RepairableValidationError,
+  type Attempt,
+} from "../src/workflow.ts";
 import { hash, inventory } from "../src/snapshot.ts";
 import { CODE_PROFILE } from "../src/profiles.ts";
 import { withTrace } from "../../build-worker/src/trace.ts";
@@ -450,6 +455,25 @@ test("run config trace carries only hashes, names and numbers", async () => {
 
     assert.equal(record.promptVersion, child.runConfig.promptVersion);
     assert.equal(record.totalMs, TOTAL_BUDGET_MS);
+  } finally {
+    await r.cleanup();
+  }
+});
+
+test("the recorded validation carries attempts and run config, and the validator cannot override them", async () => {
+  const r = await run(async () => GOOD, {
+    validate: async () => ({ passed: true, runConfig: "forged", attempts: [] }),
+  });
+
+  try {
+    const child = await r.promise;
+    const recorded = recordedValidation(child.validation, child.attempts, child.runConfig);
+    assert.equal(recorded.passed, true);
+    assert.deepEqual(recorded.runConfig, child.runConfig);
+    assert.deepEqual(recorded.attempts, child.attempts);
+
+    const sealed = JSON.parse(await readFile(join(child.root, "validation.json"), "utf8"));
+    assert.deepEqual(sealed.validation, JSON.parse(JSON.stringify(recorded)));
   } finally {
     await r.cleanup();
   }

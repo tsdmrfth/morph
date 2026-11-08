@@ -168,3 +168,8 @@ yapılan değerlendirmenin ve önerilen yönün kaydıdır).
   Bilinen sınırlar: `validation.json` içeriği manifest'e hash'lenmiyor (yalnız `manifestHash` eşleşmesi var); `configHash`'i
   manifeste koymak şema kararı gerektirir. Modeller SDK takma adları (`sonnet`/`opus`), gerçek model sürümü pinlenmiyor.
   Merge henüz yapılmadı.
+- 2026-11-08: PR 4 sonrası açık noktalar değerlendirildi. Yapıldı: saklanan validation `recordedValidation()`
+  tek fonksiyonundan geçiyor (yerel mühür ve DB aynı kaydı alır; doğrulayıcı `runConfig`/`attempts`'ı ezemez), testli.
+  Ertelendi (gerekçeyle): `configHash`'in manifeste bağlanması (saklanan `validation.json`'u şimdilik hiçbir kod
+  okumuyor; manifest şeması değişimi mevcut snapshot'larla uyumu etkiler, config'i tüketen bir taraf gelince karar
+  verilir); gerçek model sürümü kaydı (`edit` imzasına SDK `init` modelini döndürmek gerekir, eval aşamasında ele alınır).
