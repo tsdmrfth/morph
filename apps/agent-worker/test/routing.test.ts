@@ -15,6 +15,7 @@ import {
 } from "../src/workflow.ts";
 import { hash, inventory } from "../src/snapshot.ts";
 import { CODE_PROFILE } from "../src/profiles.ts";
+import { createRunConfig } from "../src/runconfig.ts";
 import { withTrace } from "../../build-worker/src/trace.ts";
 
 const files = [
@@ -477,4 +478,10 @@ test("the recorded validation carries attempts and run config, and the validator
   } finally {
     await r.cleanup();
   }
+});
+
+test("with no plan stage the recorded validation has exactly the pre-plan shape", () => {
+  const runConfig = createRunConfig({ profile: CODE_PROFILE, totalMs: 1, maxRepairAttempts: 3 });
+  const recorded = recordedValidation({ passed: true }, [], runConfig);
+  assert.deepEqual(Object.keys(recorded), ["passed", "attempts", "runConfig"]);
 });

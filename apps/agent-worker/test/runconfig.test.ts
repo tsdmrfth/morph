@@ -73,3 +73,26 @@ test("session cap follows the profile and undefined stage flags fall back to off
   assert.equal(config.stages.plan, false);
   assert.equal(config.configHash, createRunConfig(input).configHash);
 });
+
+// Golden values: the flag-off config must stay byte-identical when later stages are added. If this fails
+// after an intentional change to the code profile or budget constants, update the literal on purpose.
+test("the flag-off run config hash is pinned", () => {
+  const config = createRunConfig(input);
+
+  assert.equal(
+    config.configHash,
+    "ab9540112a2db26da55dd7c45b35c4abf0c204f6bfa4dfa6fb9830a1d89599dd",
+  );
+
+  assert.deepEqual(Object.keys(config), [
+    "schemaVersion",
+    "profile",
+    "promptVersion",
+    "promptHash",
+    "stages",
+    "budget",
+    "models",
+    "session",
+    "configHash",
+  ]);
+});
