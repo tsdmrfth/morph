@@ -9,7 +9,12 @@ import {
   type Client,
 } from "../../build-worker/src/common.ts";
 import { loadSnapshot, storeChild } from "../../build-worker/src/snapshots.ts";
-import { validateInRunner, SnapshotValidationError } from "../../build-worker/src/materialize.ts";
+import {
+  testInRunner,
+  validateInRunner,
+  SnapshotValidationError,
+} from "../../build-worker/src/materialize.ts";
+import type { Source } from "@morph/validation";
 import {
   generateSnapshot,
   recordedValidation,
@@ -18,7 +23,7 @@ import {
   type StageState,
 } from "./workflow.ts";
 import { PlanDependencyError, PlanUncertainError, PlanValidationError } from "./plan.ts";
-import { TestsValidationError } from "./tests.ts";
+import { TestsValidationError, criteriaFromFiles } from "./tests.ts";
 import type { Json } from "@morph/db";
 import { hash, inventory, readSnapshot } from "./snapshot.ts";
 import { trace, traceSpan, safeErrorChain, withTrace } from "../../build-worker/src/trace.ts";
@@ -30,6 +35,10 @@ export interface ConsumerOptions {
   plan?: AgentTask["plan"];
   testWriter?: AgentTask["testWriter"];
   runTests?: AgentTask["runTests"];
+  /** Run frozen tests in the isolated build runner. An injected `runTests` wins over this. */
+  runnerTests?: boolean;
+  /** How long a paused request waits for its answer. A paused request holds the single pipeline channel. */
+  clarificationTtlSeconds?: number;
   /** Stage flags, read once per job and pinned into the run config. */
   stages?: AgentTask["stages"];
   head(platform: string, runtime: string): Promise<{ group: string; branch: string }>;
@@ -168,8 +177,43 @@ async function processAgentJobInner(
     const saved = job.attempt > 1 ? await loadStages(client, claimed.id) : undefined;
     const stages = (saved?.run_stages as AgentTask["stages"] | undefined) ?? options.stages;
 
+    // The same candidate snapshot is validated and, when tests exist, tested; build it in one place.
+    const candidateOf = (files: Source[]) => {
+      const sourceFiles = inventory(files);
+      const sourceManifestHash = hash(JSON.stringify(sourceFiles));
+
+      return {
+        ...stored,
+        row: { ...stored.row, source_manifest_hash: sourceManifestHash },
+        manifest: { ...stored.manifest, sourceFiles, sourceManifestHash },
+        files: files.map((file) => ({ ...file, sha256: hash(file.bytes) })),
+      };
+    };
+
+    const buildRow = {
+      ...build,
+      id: job.id,
+      test_render_failure: false,
+      public_env: options.publicEnv,
+    };
+
+    const runTests: AgentTask["runTests"] =
+      options.runTests ??
+      (options.runnerTests
+        ? async (frozen, files) => {
+            const results = await testInRunner(
+              options.repo,
+              buildRow,
+              candidateOf(files),
+              frozen.files.map((file) => ({ path: file.path, content: file.content })),
+            );
+
+            return criteriaFromFiles(frozen, results);
+          }
+        : undefined);
+
     // Cheap refusal first: with the test writer on and nothing to run its tests, a publish can never pass.
-    if (claimed.publish_requested && stages?.testWriter && !options.runTests) {
+    if (claimed.publish_requested && stages?.testWriter && !runTests) {
       throw new CriteriaUnmetError();
     }
 
@@ -191,7 +235,7 @@ async function processAgentJobInner(
       edit: options.edit,
       plan: options.plan,
       testWriter: options.testWriter,
-      runTests: options.runTests,
+      runTests,
       stages,
       clarification,
       signal: lease.signal,
@@ -210,21 +254,9 @@ async function processAgentJobInner(
         }
       },
       validate: async (files) => {
-        const sourceFiles = inventory(files);
-        const sourceManifestHash = hash(JSON.stringify(sourceFiles));
-
         try {
           return await traceSpan("runner_validation", { files: files.length }, () =>
-            validateInRunner(
-              options.repo,
-              { ...build, id: job.id, test_render_failure: false, public_env: options.publicEnv },
-              {
-                ...stored,
-                row: { ...stored.row, source_manifest_hash: sourceManifestHash },
-                manifest: { ...stored.manifest, sourceFiles, sourceManifestHash },
-                files: files.map((file) => ({ ...file, sha256: hash(file.bytes) })),
-              },
-            ),
+            validateInRunner(options.repo, buildRow, candidateOf(files)),
           );
         } catch (error) {
           if (error instanceof SnapshotValidationError) {
@@ -323,7 +355,7 @@ async function processAgentJobInner(
       if (
         error instanceof PlanUncertainError &&
         request?.clarify_requested &&
-        (await park(client, job.id, workerId, error.reasons))
+        (await park(client, job.id, workerId, error.reasons, options.clarificationTtlSeconds))
       ) {
         return {
           jobId: job.id,
@@ -420,6 +452,7 @@ export async function park(
   jobId: string,
   workerId: string,
   reasons: readonly string[],
+  ttlSeconds = CLARIFICATION_TTL_SECONDS,
 ) {
   for (let attempt = 1; ; attempt++) {
     // The raw response, not result(): result() keeps only the error code, which cannot tell a refusal apart.
@@ -428,7 +461,7 @@ export async function park(
         p_job_id: jobId,
         p_worker_id: workerId,
         p_reasons: [...reasons],
-        p_ttl_seconds: CLARIFICATION_TTL_SECONDS,
+        p_ttl_seconds: ttlSeconds,
       })
       .then(
         (response) => response,

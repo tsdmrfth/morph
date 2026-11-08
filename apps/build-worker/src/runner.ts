@@ -99,7 +99,7 @@ export function containerArgs(
 
   for (const mount of mounts) {
     assert(
-      !mount.source.includes(",") && ["/input", "/snapshot"].includes(mount.target),
+      !mount.source.includes(",") && ["/input", "/snapshot", "/tests"].includes(mount.target),
       "invalid_runner_mount",
     );
 

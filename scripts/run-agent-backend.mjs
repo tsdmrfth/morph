@@ -22,6 +22,16 @@ import {
 
 const [command, flag] = process.argv.slice(2);
 
+function clarifyTtl(value) {
+  const seconds = Number(value);
+
+  if (!Number.isInteger(seconds) || seconds < 60 || seconds > 7200) {
+    throw new Error("MORPH_CLARIFY_TTL_SECONDS_invalid");
+  }
+
+  return seconds;
+}
+
 if (!["serve", "once", "poll"].includes(command) || (flag && flag !== "--local-subscription")) {
   throw new Error("usage:serve|once|poll [--local-subscription]");
 }
@@ -121,6 +131,12 @@ try {
       // Test writer ships dark too. It needs the plan stage (the job fails closed without it).
       testWriter: (workspace, model, prompt, run) =>
         runClaude(workspace, auth, model, prompt, undefined, run),
+      // Frozen tests run in the isolated runner. The runner image must be rebuilt to include the test phase.
+      runnerTests: true,
+      // A paused request blocks the single pipeline channel; MORPH_CLARIFY_TTL_SECONDS shortens the wait (60 to 7200).
+      ...(env.MORPH_CLARIFY_TTL_SECONDS
+        ? { clarificationTtlSeconds: clarifyTtl(env.MORPH_CLARIFY_TTL_SECONDS) }
+        : {}),
       stages: {
         plan: env.MORPH_AGENT_PLAN_STAGE === "1",
         testWriter: env.MORPH_AGENT_TEST_WRITER === "1",

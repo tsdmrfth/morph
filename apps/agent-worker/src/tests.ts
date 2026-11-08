@@ -224,6 +224,32 @@ export function notRunReport(plan: Plan): CriteriaReport {
   return Object.fromEntries(plan.criteria.map((item) => [item.id, "not_run" as const]));
 }
 
+/**
+ * Folds per-file runner results into per-criterion outcomes. A criterion passes only when every one of
+ * its files passed; a result for a file that is not in the frozen set is ignored.
+ */
+export function criteriaFromFiles(
+  tests: FrozenTests,
+  results: readonly { path: string; status: string; message: string }[],
+): TestRun {
+  const report: CriteriaReport = {};
+  const messages: Record<string, string> = {};
+
+  for (const file of tests.files) {
+    const found = results.find((item) => item.path === file.path);
+    const passed = found?.status === "passed";
+
+    if (!passed) {
+      report[file.criterion] = "failed";
+      messages[file.criterion] ||= (found?.message ?? "").slice(0, 400);
+    } else if (report[file.criterion] === undefined) {
+      report[file.criterion] = "passed";
+    }
+  }
+
+  return { report, messages };
+}
+
 /** Counts only: what a stored record or trace may say about a test set. */
 export function testsSummary(tests: FrozenTests) {
   return {

@@ -126,7 +126,7 @@ export class SnapshotValidationError extends Error {
   }
 }
 
-async function prepareRunnerExport(repo: string, build: BuildRow, snapshot: Snapshot) {
+function assertRunnable(repo: string, build: BuildRow, snapshot: Snapshot) {
   assert(
     snapshot.row.base_shell_commit === build.shell_commit &&
       snapshot.row.runtime_version === build.runtime_version &&
@@ -147,6 +147,10 @@ async function prepareRunnerExport(repo: string, build: BuildRow, snapshot: Snap
 
   validateFiles(snapshot.files);
   assert(sha256(snapshot.lock) === build.dependency_lock_hash, "lock_hash_mismatch");
+}
+
+async function prepareRunnerExport(repo: string, build: BuildRow, snapshot: Snapshot) {
+  assertRunnable(repo, build, snapshot);
   const image = await traceSpan("runner_image_inspection", {}, () => runnerImage());
 
   const root = await traceSpan("shell_materialization", {}, () =>
@@ -284,4 +288,129 @@ export async function prepareExport(repo: string, build: BuildRow, snapshot: Sna
     await rm(root, { recursive: true, force: true });
     throw error;
   }
+}
+
+export interface TestFile {
+  /** `tests/ACn-name.test.tsx`; only the file name crosses into the runner. */
+  path: string;
+  content: string;
+}
+
+export interface TestFileResult {
+  path: string;
+  status: "passed" | "failed";
+  message: string;
+}
+
+const TEST_PATH = /^tests\/(AC(?:[1-9]|1[0-2])-[a-z0-9-]{1,40}\.test\.tsx)$/;
+
+/**
+ * Runs frozen tests against a candidate snapshot, offline, in the same isolated runner as validation.
+ * The runner reduces jest to one record per test file; nothing else crosses back. Anything unexpected
+ * (a missing file, a protocol error) means the file did not pass.
+ */
+export async function testInRunner(
+  repo: string,
+  build: BuildRow,
+  snapshot: Snapshot,
+  tests: readonly TestFile[],
+): Promise<TestFileResult[]> {
+  assertRunnable(repo, build, snapshot);
+  assert(tests.length > 0 && tests.length <= 12, "invalid_test_set");
+
+  const image = await traceSpan("runner_image_inspection", {}, () => runnerImage());
+
+  const root = await traceSpan("shell_materialization", {}, () =>
+    materializeShell(repo, build.shell_commit),
+  );
+
+  const staging = await runnerTempRoot(repo);
+  const sourceRoot = await mkdtemp(join(staging, "morph-runner-source-"));
+  const testRoot = await mkdtemp(join(staging, "morph-runner-tests-"));
+  const volume = `morph-work-${randomUUID()}`;
+  let volumeCreated = false;
+
+  try {
+    await writeSources(sourceRoot, snapshot.files);
+
+    for (const file of tests) {
+      const match = TEST_PATH.exec(file.path);
+      assert(match && file.content.length <= 8192, "invalid_test_file");
+      await writeFile(join(testRoot, match[1]!), file.content, { flag: "wx" });
+    }
+
+    await traceSpan("runner_volume_creation", {}, () => docker(["volume", "create", volume]));
+    volumeCreated = true;
+
+    await traceSpan("runner_install", {}, () =>
+      runContainer(
+        image,
+        volume,
+        "bridge",
+        {},
+        [{ source: root, target: "/input" }],
+        ["/runner/execute.mjs", "install", build.platform],
+      ),
+    );
+
+    const raw = await traceSpan("runner_tests", { tests: tests.length }, () =>
+      runContainer(
+        image,
+        volume,
+        "none",
+        {},
+        [
+          { source: sourceRoot, target: "/snapshot" },
+          { source: testRoot, target: "/tests" },
+        ],
+        ["/runner/execute.mjs", "test", build.platform],
+        5 * 60_000,
+      ),
+    );
+
+    return decodeTestResults(raw, tests);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+    await rm(sourceRoot, { recursive: true, force: true });
+    await rm(testRoot, { recursive: true, force: true });
+
+    if (volumeCreated) {
+      await docker(["volume", "rm", volume]);
+    }
+  }
+}
+
+/** Only files the controller mounted can report; each is passed or failed, and a missing one is failed. */
+export function decodeTestResults(raw: string, tests: readonly TestFile[]): TestFileResult[] {
+  let parsed: { files?: unknown };
+
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    parsed = {};
+  }
+
+  const reported = new Map<string, TestFileResult>();
+
+  if (Array.isArray(parsed.files)) {
+    for (const item of parsed.files.slice(0, 12)) {
+      if (
+        item &&
+        typeof item.path === "string" &&
+        tests.some((file) => file.path === item.path) &&
+        (item.status === "passed" || item.status === "failed") &&
+        !reported.has(item.path)
+      ) {
+        reported.set(item.path, {
+          path: item.path,
+          status: item.status,
+          message: typeof item.message === "string" ? item.message.slice(0, 400) : "",
+        });
+      }
+    }
+  }
+
+  return tests.map(
+    (file) => reported.get(file.path) ?? { path: file.path, status: "failed", message: "" },
+  );
 }

@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import process from "node:process";
 import console from "node:console";
 import { createHash } from "node:crypto";
-import { cp, lstat, mkdir, readFile, readdir, rename, rm } from "node:fs/promises";
+import { cp, lstat, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 const root = "/work";
@@ -101,6 +101,119 @@ async function artifacts(directory) {
   return files;
 }
 
+async function replaceUserApp() {
+  await rename("/work/core/user-app/node_modules", "/work/user-app-node-modules");
+  await rm("/work/core/user-app", { recursive: true });
+  await cp("/snapshot", "/work/core/user-app", { recursive: true });
+  await rename("/work/user-app-node-modules", "/work/core/user-app/node_modules");
+}
+
+// Jest output is untrusted (it can quote source text), so it never reaches stdout. Only a fixed
+// per-file record leaves: the path the controller mounted, a status word and one bounded message.
+// Jest colours its messages; turn control characters into spaces and drop the colour codes that remain.
+function plain(text) {
+  let out = "";
+
+  for (const char of String(text)) {
+    const code = char.codePointAt(0);
+    out += code < 32 || code === 127 ? " " : char;
+  }
+
+  return out.replace(/\[[0-9;]{1,8}m/g, "").trim();
+}
+
+const TEST_FILE = /^AC([1-9]|1[0-2])-[a-z0-9-]{1,40}\.test\.tsx$/;
+
+function testRecord(result) {
+  const name = String(result.name ?? "")
+    .split("/")
+    .pop();
+
+  const assertions = Array.isArray(result.assertionResults) ? result.assertionResults : [];
+  const failing = assertions.filter((item) => item.status === "failed");
+  const passing = assertions.filter((item) => item.status === "passed");
+
+  // A suite that did not execute, or ran no passing test, or skipped anything, is not a pass.
+  const passed =
+    result.status === "passed" &&
+    failing.length === 0 &&
+    passing.length > 0 &&
+    passing.length === assertions.length;
+
+  const raw = failing[0]?.failureMessages?.[0] ?? result.message ?? "";
+
+  return {
+    path: `tests/${name}`,
+    status: passed ? "passed" : "failed",
+    message: passed ? "" : plain(raw).slice(0, 400),
+  };
+}
+
+async function testPhase() {
+  await replaceUserApp();
+  const target = "/work/core/user-app/tests";
+  await mkdir(target, { recursive: true });
+
+  for (const entry of await readdir("/tests")) {
+    check(TEST_FILE.test(entry), "invalid_test_file");
+    await cp(join("/tests", entry), join(target, entry));
+  }
+
+  const shell = join(root, "apps/shell/node_modules");
+
+  // Run from the shell project so its jest-expo preset and dependencies resolve; the tests are the only
+  // root, and the few packages the candidate's imports reach are mapped to the shell's installed copies.
+  const config = {
+    watchman: false,
+    rootDir: join(root, "apps/shell"),
+    roots: [join(root, "core/user-app/tests")],
+    preset: "jest-expo",
+    testMatch: ["**/tests/*.test.tsx"],
+    moduleNameMapper: {
+      "^react$": join(shell, "react"),
+      "^react-native$": join(shell, "react-native"),
+      "^react-test-renderer$": join(shell, "react-test-renderer"),
+      "^@babel/runtime/(.*)$": join(shell, "@babel/runtime/$1"),
+      "^expo/(.*)$": join(shell, "expo/$1"),
+    },
+  };
+
+  await writeFile("/work/jest.config.json", JSON.stringify(config));
+  const output = "/work/jest-result.json";
+
+  // Output is discarded; the --json file is the only channel and is reduced to the record above.
+  spawnSync(
+    process.execPath,
+    [
+      join(shell, "jest/bin/jest.js"),
+      "--config",
+      "/work/jest.config.json",
+      "--runInBand",
+      "--ci",
+      "--json",
+      `--outputFile=${output}`,
+    ],
+    {
+      cwd: join(root, "apps/shell"),
+      env: process.env,
+      timeout: 150_000,
+      stdio: ["ignore", "ignore", "ignore"],
+    },
+  );
+
+  let parsed;
+
+  try {
+    parsed = JSON.parse(await readFile(output, "utf8"));
+  } catch {
+    return { error: "tests_not_run" };
+  }
+
+  const results = Array.isArray(parsed.testResults) ? parsed.testResults : [];
+
+  return { files: results.map(testRecord).filter((item) => TEST_FILE.test(item.path.slice(6))) };
+}
+
 try {
   check(process.versions.node === "24.22.2", "node_pin_mismatch");
   const [phase, platform] = process.argv.slice(2);
@@ -114,10 +227,7 @@ try {
   } else if (phase === "export") {
     const baseline = await nativeScan(platform);
     const lockHash = sha256(await readFile("/work/pnpm-lock.yaml"));
-    await rename("/work/core/user-app/node_modules", "/work/user-app-node-modules");
-    await rm("/work/core/user-app", { recursive: true });
-    await cp("/snapshot", "/work/core/user-app", { recursive: true });
-    await rename("/work/user-app-node-modules", "/work/core/user-app/node_modules");
+    await replaceUserApp();
     check((await nativeScan(platform)) === baseline, "native_binary_required");
     let typecheckFailed = false;
 
@@ -185,6 +295,8 @@ try {
         files: await artifacts(join(cwd, "dist")),
       }),
     );
+  } else if (phase === "test") {
+    console.log(JSON.stringify(await testPhase()));
   } else {
     throw new Error("invalid_runner_phase");
   }

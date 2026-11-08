@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { parsePlan, type Plan } from "../src/plan.ts";
 import {
   TestsValidationError,
+  criteriaFromFiles,
   criteriaMet,
   notRunReport,
   parseTests,
@@ -182,4 +183,31 @@ test("reports: only passed testable criteria meet the bar; not_run never counts 
     failed: 1,
     notRun: 1,
   });
+});
+
+test("file results fold into criteria: every file of a criterion must pass, strangers are ignored", () => {
+  const frozen = parseTests(JSON.stringify(good()), plan);
+  const [first, second] = frozen.files;
+  assert.ok(first && second);
+
+  const both = criteriaFromFiles(frozen, [
+    { path: first.path, status: "passed", message: "" },
+    { path: second.path, status: "passed", message: "" },
+    { path: "tests/AC9-other.test.tsx", status: "failed", message: "ignored" },
+  ]);
+
+  assert.equal(both.report[first.criterion], "passed");
+  assert.equal(both.report[second.criterion], "passed");
+  assert.equal(Object.keys(both.report).length, new Set(frozen.files.map((f) => f.criterion)).size);
+
+  const oneFailed = criteriaFromFiles(frozen, [
+    { path: first.path, status: "failed", message: "x".repeat(900) },
+  ]);
+
+  assert.equal(oneFailed.report[first.criterion], "failed");
+  assert.equal(oneFailed.messages[first.criterion]!.length, 400);
+  assert.equal(oneFailed.report[second.criterion], "failed");
+
+  const unknown = criteriaFromFiles(frozen, [{ path: first.path, status: "weird", message: "" }]);
+  assert.equal(unknown.report[first.criterion], "failed");
 });
