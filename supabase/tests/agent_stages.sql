@@ -23,7 +23,7 @@ set local role service_role;
 
 do $$
 declare rid uuid; j public.jobs; r public.agent_requests; u1 uuid := '00000000-0000-4000-8000-000000000001'; u2 uuid := '00000000-0000-4000-8000-000000000002';
- rid2 uuid;
+ rid2 uuid; rid3 uuid;
 begin
   -- A/B: enqueue with clarify, claim, fenced stage write
   rid := public.enqueue_agent_request(u1,'30000000-0000-4000-8000-000000000001','r','ios','make it blue',false,true);
@@ -43,8 +43,19 @@ begin
   assert r.status='awaiting_user', 'awaiting';
   assert (select status from public.jobs where id=j.id)='succeeded', 'job ended';
   assert exists(select 1 from public.request_events where request_id=rid and code='request_awaiting_user'), 'event';
-  perform pg_temp.fails(format('select public.enqueue_agent_request(%L,%L,%L,%L,%L)',u1,'30000000-0000-4000-8000-000000000001','r','ios','x'),'pipeline_busy');
-  perform pg_temp.fails(format('select public.enqueue_build(%L,%L)','10000000-0000-4000-8000-000000000001','30000000-0000-4000-8000-000000000001'),'pipeline_busy');
+  -- a paused request does not hold the channel: new intake and builds are not refused for it
+  begin
+    perform public.enqueue_agent_request(u1,'30000000-0000-4000-8000-000000000001','r','ios','x');
+    raise exception 'probe_done';
+  exception when others then
+    if sqlerrm <> 'probe_done' then raise; end if;
+  end;
+  begin
+    perform public.enqueue_build('10000000-0000-4000-8000-000000000001','30000000-0000-4000-8000-000000000001');
+    raise exception 'probe_done';
+  exception when others then
+    if sqlerrm <> 'probe_done' then raise; end if;
+  end;
   assert not exists(select 1 from public.claim_agent_job('w1')), 'nothing to claim while paused';
 
   -- D: answer
@@ -117,6 +128,31 @@ begin
   perform pg_temp.fails(format('select public.cancel_agent_request(%L,%L)',rid2,u2),'clarification_unavailable');
   perform public.cancel_agent_request(rid2,u1);
   assert (select error_code from public.agent_requests where id=rid2)='request_cancelled','cancelled';
+  -- I: a paused request does not hold the channel, but taking it back needs a free channel
+  rid2 := public.enqueue_agent_request(u1,'30000000-0000-4000-8000-000000000001','r','ios','waiting',false,true);
+  select * into j from public.claim_agent_job('w1');
+  perform public.park_agent_request(j.id,'w1','{missing_detail}',600);
+  rid3 := public.enqueue_agent_request(u1,'30000000-0000-4000-8000-000000000001','r','ios','meanwhile');
+  perform pg_temp.fails(format('select public.answer_agent_request(%L,%L,%L)',rid2,u1,'now'),'pipeline_busy');
+  assert (select status from public.agent_requests where id=rid2)='awaiting_user','question stays open when busy';
+  select * into j from public.claim_agent_job('w1');
+  perform public.finish_agent_job(j.id,'w1',null,'agent_pipeline_failed');
+  perform public.answer_agent_request(rid2,u1,'now');
+  assert (select status from public.agent_requests where id=rid2)='queued','answered once the channel is free';
+  select * into j from public.claim_agent_job('w1');
+  perform public.finish_agent_job(j.id,'w1',null,'agent_pipeline_failed');
+
+  -- J: another change was published while the question was open
+  rid2 := public.enqueue_agent_request(u1,'30000000-0000-4000-8000-000000000001','r','ios','stale',false,true);
+  select * into j from public.claim_agent_job('w1');
+  perform public.park_agent_request(j.id,'w1','{missing_detail}',600);
+  insert into public.builds(user_id,snapshot_id,shell_commit,runtime_version,dependency_lock_hash,status,publication_state,
+    eas_update_group_id,platform,channel,created_at)
+    values (u1,'10000000-0000-4000-8000-000000000001',repeat('1',40),'r','l','succeeded','published',
+      '30000000-0000-4000-8000-000000000002','ios','production',now()+interval '1 minute');
+  perform public.answer_agent_request(rid2,u1,'too late');
+  assert (select status||'/'||error_code from public.agent_requests where id=rid2)='failed/clarification_base_changed','stale base ends the request';
+  assert not exists(select 1 from public.jobs where status='queued'),'no job for a stale request';
   -- the channel is free again
   perform public.enqueue_agent_request(u1,'30000000-0000-4000-8000-000000000001','r','ios','after');
 end $$;

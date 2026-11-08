@@ -81,6 +81,7 @@ test("real PostgreSQL: migration, pinning, concurrent intake/claims, parent guar
       "20261102010000_request_publish_events.sql",
       "20261107090000_pipeline_recovery.sql",
       "20261108090000_agent_stages.sql",
+      "20261109090000_awaiting_user_frees_channel.sql",
     ]) {
       sql(await readFile(new URL(`../../../supabase/migrations/${file}`, import.meta.url), "utf8"));
     }
