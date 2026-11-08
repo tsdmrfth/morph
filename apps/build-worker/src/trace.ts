@@ -57,6 +57,12 @@ const knownErrors = new Set([
   "agent_plan_invalid",
   "agent_plan_uncertain",
   "agent_plan_unavailable",
+  "agent_plan_needs_dependency",
+  "agent_tests_invalid",
+  "agent_test_writer_requires_plan",
+  "agent_test_writer_unavailable",
+  "agent_criteria_unmet",
+  "agent_lease_lost",
   "agent_budget_exhausted",
   "agent_result_missing",
   "unexpected_agent_tool",
@@ -186,6 +192,11 @@ const numbers = new Set([
   "waitMs",
   "totalMs",
   "criteria",
+  "tests",
+  "testIds",
+  "passed",
+  "failed",
+  "notRun",
 ]);
 
 const words = new Set([

@@ -116,3 +116,23 @@ test("the plan block exists only when the plan stage is on, and covers the plan 
   assert.notEqual(on.configHash, off.configHash);
   assert.throws(() => ((on.plan as { maxTurns: number }).maxTurns = 1), TypeError);
 });
+
+test("the plan block records the plan retry limit", () => {
+  const on = createRunConfig({ ...input, stages: { plan: true } });
+  assert.equal(on.plan?.maxRetries, 1);
+  assert.equal("maxRetries" in on.budget, false); // budget keeps the same shape under every flag
+});
+
+test("the test writer block exists only when that stage is on and is part of the hash", () => {
+  const off = createRunConfig({ ...input, stages: { plan: true } });
+  assert.equal("testWriter" in off, false);
+
+  const on = createRunConfig({ ...input, stages: { plan: true, testWriter: true } });
+  assert.deepEqual(on.stages, { plan: true, testWriter: true });
+  assert.equal(on.testWriter?.profile, "test_writer");
+  assert.equal(on.testWriter?.model, MODELS.initial);
+  assert.deepEqual(on.testWriter?.limits, { files: 12, fileBytes: 8192, totalBytes: 65536 });
+  assert.match(on.testWriter!.promptHash, /^[a-f0-9]{64}$/);
+  assert.notEqual(on.configHash, off.configHash);
+  assert.throws(() => ((on.testWriter as { maxTurns: number }).maxTurns = 9), TypeError);
+});

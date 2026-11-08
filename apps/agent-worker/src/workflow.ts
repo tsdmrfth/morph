@@ -1,4 +1,5 @@
 import { validateSources, type Source } from "@morph/validation";
+import { createHash } from "node:crypto";
 import { Workspace } from "./workspace.ts";
 import { sealSnapshot, verifyParent, type ParentSnapshot } from "./snapshot.ts";
 import { trace, traceSpan } from "../../build-worker/src/trace.ts";
@@ -6,27 +7,49 @@ import { failureKindOf, type FailureKind } from "./failures.ts";
 import { Budget } from "./budget.ts";
 import { FeedbackLog } from "./feedback.ts";
 import { compileSignature, escalate, MODELS } from "./routing.ts";
-import { CODE_PROFILE, PLAN_PROFILE, type StageProfile } from "./profiles.ts";
+import { CODE_PROFILE, PLAN_PROFILE, TEST_PROFILE, type StageProfile } from "./profiles.ts";
 import { createRunConfig, type RunConfig, type StageFlags } from "./runconfig.ts";
 import {
+  PlanDependencyError,
   PlanUncertainError,
   PlanValidationError,
   parsePlan,
-  planBlocksCoding,
+  planBlock,
   planSummary,
   type Plan,
 } from "./plan.ts";
+import {
+  TestsValidationError,
+  criteriaMet,
+  notRunReport,
+  parseTests,
+  reportCounts,
+  testsIntact,
+  testsSummary,
+  type CriteriaReport,
+  type FrozenTests,
+  type TestRun,
+} from "./tests.ts";
 
 export interface Attempt {
   attempt: number;
   model: string;
   /** Stable outcome string, kept as-is for stored snapshot metadata. */
   outcome: string;
-  stage: "plan" | "edit" | "static" | "runner" | "complete";
+  stage: "plan" | "tests" | "edit" | "static" | "runner" | "criteria" | "complete";
   /** Set when the attempt failed. */
   failure?: FailureKind;
   /** Content-free fingerprint of the failure, used to detect repeats. */
   signature?: string;
+}
+
+/** Validated stage output kept between claims. Raw test form, so it is parsed and hashed again on resume. */
+export interface StageState {
+  configHash: string;
+  plan?: Plan;
+  tests?: { testIds: string[]; tests: { path: string; content: string }[]; hash: string };
+  /** sha256 of the clarification the stages were produced with; a stage made without it is not reused with it. */
+  clarification?: string;
 }
 
 export interface AgentTask {
@@ -39,7 +62,7 @@ export interface AgentTask {
     model: string,
     prompt: string,
     report?: (code: string) => Promise<void>,
-    run?: { timeoutMs: number; profile: StageProfile },
+    run?: { timeoutMs: number; profile: StageProfile; signal?: AbortSignal },
   ): Promise<void>;
   report?(code: string): Promise<void>;
   /**
@@ -50,8 +73,32 @@ export interface AgentTask {
     workspace: Workspace,
     model: string,
     prompt: string,
-    run: { timeoutMs: number; profile: StageProfile },
+    run: { timeoutMs: number; profile: StageProfile; signal?: AbortSignal },
+    report?: (code: string) => Promise<void>,
   ): Promise<string>;
+  /**
+   * Tool-less test-writing session (TEST_PROFILE); returns its final message. It gets an empty stand-in
+   * workspace, never the real one. Required when the test writer stage is on.
+   */
+  testWriter?(
+    workspace: Workspace,
+    model: string,
+    prompt: string,
+    run: { timeoutMs: number; profile: StageProfile; signal?: AbortSignal },
+  ): Promise<string>;
+  /**
+   * Runs the frozen tests against the candidate sources in isolation and reports per criterion. Without
+   * it every criterion is `not_run`, which never counts as passed.
+   */
+  runTests?(tests: FrozenTests, files: Source[], plan: Plan): Promise<TestRun>;
+  /** Stage output from an earlier claim of this request, used only if it matches this run's config hash. */
+  resume?: StageState;
+  /** Called after each stage output is validated, so a re-claimed request can skip the stage. */
+  checkpoint?(state: StageState): Promise<void>;
+  /** The user's answer to a clarifying question. Extra context for the stages; the request text itself is unchanged. */
+  clarification?: string;
+  /** Aborted when the job lease is lost; the run stops at the next safe point. */
+  signal?: AbortSignal;
   /** Stage flags for this request. Read once into the run config; nothing re-reads them mid-run. */
   stages?: Partial<StageFlags>;
   validate(files: Source[]): Promise<Record<string, unknown>>;
@@ -62,6 +109,8 @@ export interface AgentTask {
 
 /** Repair attempts (policy/compile failures) per run. Transient retries do not count against this. */
 export const MAX_REPAIR_ATTEMPTS = 3;
+
+const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
 
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -84,12 +133,21 @@ export async function generateSnapshot(task: AgentTask) {
     throw new Error("agent_plan_unavailable");
   }
 
+  // The tests are written from the plan, so a test writer without a plan has nothing to work from.
+  if (task.stages?.testWriter && !task.stages.plan) {
+    throw new Error("agent_test_writer_requires_plan");
+  }
+
+  if (task.stages?.testWriter && !task.testWriter) {
+    throw new Error("agent_test_writer_unavailable");
+  }
+
   const workspace = await Workspace.create(task.parent.files, task.contract);
   const budget = task.budget ?? new Budget();
   const sleep = task.sleep ?? wait;
   const attempts: Attempt[] = [];
   const feedback = new FeedbackLog();
-  const profile = CODE_PROFILE; // The only stage today; later stages pick their own profile.
+  const profile = CODE_PROFILE; // The coding stage; the others pick their own profile.
 
   // Pinned once, before the first session. Repair attempts read it but nothing can change it.
   const runConfig = createRunConfig({
@@ -109,16 +167,56 @@ export async function generateSnapshot(task: AgentTask) {
 
   let transientRetries = 0;
   let plan: Plan | undefined;
+  let tests: FrozenTests | undefined;
+  let criteria: CriteriaReport | undefined;
+  let testRun: TestRun | undefined;
+
+  // Stage events reach the user only when a stage flag is on, so a flag-off run looks exactly as before.
+  const staged = runConfig.stages.plan || runConfig.stages.testWriter;
+  const announce = (code: string) => (staged ? task.report?.(code) : undefined);
 
   const repairsUsed = () =>
     attempts.filter((item) => item.failure === "policy" || item.failure === "compile").length;
 
+  // A lost lease means another worker may own the request; stop before doing or writing anything more.
+  const alive = () => {
+    if (task.signal?.aborted) {
+      throw new Error("agent_lease_lost");
+    }
+  };
+
   try {
     if (runConfig.stages.plan) {
-      plan = await planStage();
+      const resumed = resumedPlan();
+
+      if (resumed) {
+        plan = resumed;
+        trace("agent_stage_resumed", { stage: "plan", configHash: runConfig.configHash });
+      } else {
+        await announce("stage_plan");
+        plan = await planStage();
+        await task.checkpoint?.(stageState(plan));
+      }
     }
 
+    if (runConfig.stages.testWriter && plan) {
+      const resumed = resumedTests(plan);
+
+      if (resumed) {
+        tests = resumed;
+        trace("agent_stage_resumed", { stage: "tests", configHash: runConfig.configHash });
+      } else {
+        await announce("stage_tests");
+        tests = await testStage(plan);
+        await task.checkpoint?.(stageState(plan, tests));
+      }
+    }
+
+    await announce("stage_code");
+
     while (repairsUsed() < runConfig.budget.maxRepairAttempts) {
+      alive();
+
       if (!budget.canAfford()) {
         trace("agent_budget_exhausted", { remainingMs: budget.remainingMs() });
         throw new Error("agent_budget_exhausted");
@@ -131,8 +229,11 @@ export async function generateSnapshot(task: AgentTask) {
       // Fresh SDK session each time. Validation feedback is bounded data.
       const prompt = JSON.stringify({
         request: task.request,
+        ...(task.clarification ? { clarification: task.clarification } : {}),
         attempt,
         validationFeedback: feedback.render(),
+        // What the run will be judged on, only when the tests exist; a flag-off prompt is unchanged.
+        ...(tests && plan ? { acceptance: acceptanceFor(plan, tests) } : {}),
       });
 
       await task.report?.(`agent_${model}`);
@@ -142,9 +243,11 @@ export async function generateSnapshot(task: AgentTask) {
           task.edit(workspace, model, prompt, task.report, {
             timeoutMs: budget.sessionTimeoutMs(runConfig.budget.sessionCapMs),
             profile,
+            signal: task.signal,
           }),
         );
       } catch (error) {
+        alive();
         const failure = failureKindOf(error);
         trace("agent_edit_failed", { model, attempt, failure });
 
@@ -174,6 +277,7 @@ export async function generateSnapshot(task: AgentTask) {
         continue;
       }
 
+      alive();
       const files = await workspace.collect(); // New detached bytes; SDK is closed before validation.
       await task.report?.("static_check");
       const issues = validateSources(files, task.parent.files);
@@ -230,7 +334,48 @@ export async function generateSnapshot(task: AgentTask) {
         continue;
       }
 
+      // Validation can take minutes; a lost lease must not go on to run tests, seal or store anything.
+      alive();
+
+      if (tests && plan) {
+        await announce("stage_checks");
+        testRun = await criteriaStage(tests, plan, files);
+        criteria = testRun.report;
+        const failed = plan.criteria.filter((item) => criteria![item.id] === "failed");
+
+        if (failed.length) {
+          await task.report?.("repair_compiler");
+
+          feedback.add(
+            "criteria",
+            attempt,
+            criteriaFeedback(
+              failed.map((item) => item.id),
+              testRun,
+            ),
+          );
+
+          attempts.push({
+            attempt,
+            model,
+            outcome: "criteria_failed",
+            stage: "criteria",
+            failure: "compile",
+            signature: failed.map((item) => item.id).join(","),
+          });
+
+          continue;
+        }
+      }
+
       attempts.push({ attempt, model, outcome: "passed", stage: "complete" });
+
+      const record = {
+        plan,
+        tests: tests && { ...testsSummary(tests), hash: tests.hash },
+        criteria,
+        clarificationSha256: task.clarification ? sha256(task.clarification) : undefined,
+      };
 
       const sealed = await traceSpan("seal_snapshot", {}, () =>
         sealSnapshot(
@@ -238,7 +383,7 @@ export async function generateSnapshot(task: AgentTask) {
           task.parent,
           files,
           task.request,
-          recordedValidation(validation, attempts, runConfig, plan),
+          recordedValidation(validation, attempts, runConfig, record),
         ),
       );
 
@@ -249,7 +394,17 @@ export async function generateSnapshot(task: AgentTask) {
         configHash: runConfig.configHash,
       });
 
-      return { ...sealed, attempts, validation, runConfig, plan };
+      return {
+        ...sealed,
+        attempts,
+        validation,
+        runConfig,
+        plan,
+        tests: record.tests,
+        criteria,
+        clarificationSha256: record.clarificationSha256,
+        criteriaMet: plan && tests ? criteriaMet(plan, criteria ?? notRunReport(plan)) : undefined,
+      };
     }
 
     throw new Error("agent_repair_exhausted");
@@ -257,36 +412,100 @@ export async function generateSnapshot(task: AgentTask) {
     await workspace.dispose();
   }
 
-  /**
-   * One read-only session that must end in a valid, confident plan. A bad plan is not retried (the failure
-   * is "plan", spends no repair attempt); transient provider errors share the run's transient budget. The
-   * plan is only checked and counted here: it is not handed to the coding session.
-   */
-  async function planStage(): Promise<Plan> {
-    const model = MODELS.initial;
-    const prompt = JSON.stringify({ request: task.request });
-    let raw: string;
+  function stageState(planned: Plan, frozen?: FrozenTests): StageState {
+    return {
+      configHash: runConfig.configHash,
+      ...(task.clarification ? { clarification: sha256(task.clarification) } : {}),
+      plan: planned,
+      ...(frozen
+        ? {
+            tests: {
+              testIds: [...frozen.testIds],
+              tests: frozen.files.map((file) => ({ path: file.path, content: file.content })),
+              hash: frozen.hash,
+            },
+          }
+        : {}),
+    };
+  }
 
+  /** Stored output is reusable only for the same config and the same clarification (or none). */
+  function sameBasis(saved: StageState): boolean {
+    return (
+      saved.configHash === runConfig.configHash &&
+      saved.clarification === (task.clarification ? sha256(task.clarification) : undefined)
+    );
+  }
+
+  /** A stored plan counts only for the same config and only if it still passes the same checks. */
+  function resumedPlan(): Plan | undefined {
+    const saved = task.resume;
+
+    if (!saved?.plan || !sameBasis(saved)) {
+      return undefined;
+    }
+
+    try {
+      const parsed = parsePlan(JSON.stringify(saved.plan), task.parent.files);
+
+      return planBlock(parsed) ? undefined : parsed;
+    } catch {
+      return undefined;
+    }
+  }
+
+  function resumedTests(planned: Plan): FrozenTests | undefined {
+    const saved = task.resume;
+
+    if (!saved?.tests || !sameBasis(saved)) {
+      return undefined;
+    }
+
+    try {
+      const frozen = parseTests(
+        JSON.stringify({
+          schemaVersion: 1,
+          testIds: saved.tests.testIds,
+          tests: saved.tests.tests,
+        }),
+        planned,
+      );
+
+      // The stored hash was computed when the set was frozen; recomputing it from the same bytes proves nothing.
+      return testsIntact(frozen) && frozen.hash === saved.tests.hash ? frozen : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * One stage session with the run's shared transient budget. Returns the final message; an invalid
+   * result is the caller's business. Plan and test sessions both go through here.
+   */
+  async function stageSession(
+    stage: "plan" | "tests",
+    model: string,
+    stageProfile: StageProfile,
+    call: (timeoutMs: number) => Promise<string>,
+  ): Promise<string> {
     for (;;) {
+      alive();
+
       if (!budget.canAfford()) {
         trace("agent_budget_exhausted", { remainingMs: budget.remainingMs() });
         throw new Error("agent_budget_exhausted");
       }
 
-      trace("agent_plan_started", { model, configHash: runConfig.configHash });
+      trace(`agent_${stage}_started`, { model, configHash: runConfig.configHash });
 
       try {
-        raw = await traceSpan("agent_plan", { model }, () =>
-          task.plan!(workspace, model, prompt, {
-            timeoutMs: budget.sessionTimeoutMs(PLAN_PROFILE.timeoutMs),
-            profile: PLAN_PROFILE,
-          }),
+        return await traceSpan(`agent_${stage}`, { model }, () =>
+          call(budget.sessionTimeoutMs(stageProfile.timeoutMs)),
         );
-
-        break;
       } catch (error) {
+        alive();
         const failure = failureKindOf(error);
-        trace("agent_plan_failed", { model, failure });
+        trace(`agent_${stage}_failed`, { model, failure });
 
         if (failure !== "transient" || transientRetries >= runConfig.budget.maxTransientRetries) {
           throw error;
@@ -305,8 +524,8 @@ export async function generateSnapshot(task: AgentTask) {
         attempts.push({
           attempt: 0,
           model,
-          outcome: "plan_transient_retry",
-          stage: "plan",
+          outcome: `${stage}_transient_retry`,
+          stage,
           failure: "transient",
         });
 
@@ -314,61 +533,259 @@ export async function generateSnapshot(task: AgentTask) {
         await sleep(delay);
       }
     }
+  }
 
-    let parsed: Plan;
+  /**
+   * One read-only session that must end in a valid, confident plan. An invalid plan is asked for again
+   * (fixed reason word only, never the plan text) up to maxRetries times; it spends no repair attempt.
+   * Unsure or dependency plans are not retried: asking again will not change what the user needs to say.
+   * The plan is only checked and counted here: it is not handed to the coding session.
+   */
+  async function planStage(): Promise<Plan> {
+    const model = MODELS.initial;
+    const maxRetries = runConfig.plan?.maxRetries ?? 0;
+    let retry: string | undefined;
 
-    try {
-      parsed = parsePlan(raw, task.parent.files);
-    } catch (error) {
-      if (error instanceof PlanValidationError) {
+    for (let round = 0; ; round++) {
+      const prompt = JSON.stringify({
+        request: task.request,
+        ...(task.clarification ? { clarification: task.clarification } : {}),
+        ...(retry ? { retry } : {}),
+      });
+
+      const raw = await stageSession("plan", model, PLAN_PROFILE, (timeoutMs) =>
+        task.plan!(
+          workspace,
+          model,
+          prompt,
+          { timeoutMs, profile: PLAN_PROFILE, signal: task.signal },
+          staged ? task.report : undefined,
+        ),
+      );
+
+      let parsed: Plan;
+
+      try {
+        parsed = parsePlan(raw, task.parent.files);
+      } catch (error) {
+        if (!(error instanceof PlanValidationError)) {
+          throw error;
+        }
+
         trace("agent_plan_invalid", {
           model,
           outcome: "invalid",
           reason: error.reason,
           failure: "plan",
+          retry: round,
           configHash: runConfig.configHash,
         });
+
+        if (round >= maxRetries || !budget.canAfford()) {
+          throw error;
+        }
+
+        attempts.push({
+          attempt: 0,
+          model,
+          outcome: "plan_invalid_retry",
+          stage: "plan",
+          failure: "plan",
+          signature: error.reason,
+        });
+
+        retry = error.reason;
+        await announce("plan_retry");
+        continue;
       }
 
-      throw error;
+      const blocked = planBlock(parsed);
+      const summary = planSummary(parsed);
+
+      trace("agent_plan_completed", {
+        model,
+        outcome: blocked ?? "valid",
+        files: summary.files,
+        criteria: summary.criteria,
+        configHash: runConfig.configHash,
+      });
+
+      if (blocked === "uncertain") {
+        throw new PlanUncertainError(parsed.uncertain.reasons);
+      }
+
+      if (blocked === "dependency") {
+        throw new PlanDependencyError();
+      }
+
+      return parsed;
     }
-
-    const blocked = planBlocksCoding(parsed);
-    const { files, criteria } = planSummary(parsed);
-
-    trace("agent_plan_completed", {
-      model,
-      outcome: blocked ? "uncertain" : "valid",
-      files,
-      criteria,
-      configHash: runConfig.configHash,
-    });
-
-    if (blocked) {
-      throw new PlanUncertainError();
-    }
-
-    return parsed;
   }
+
+  /**
+   * The tool-less test writer sees the request, the plan's file paths and the testable criteria, never
+   * source. Its output is frozen before coding starts and only ever goes to the isolated test run.
+   */
+  async function testStage(planned: Plan): Promise<FrozenTests> {
+    const model = MODELS.initial;
+    const maxRetries = runConfig.testWriter?.maxRetries ?? 0;
+    let retry: string | undefined;
+
+    // An empty stand-in: the session has no tools, so it cannot read this, and must not be handed the real one.
+    const standIn = await Workspace.create(
+      [{ path: "package.json", bytes: Buffer.from("{}") }],
+      Buffer.alloc(0),
+    );
+
+    try {
+      for (let round = 0; ; round++) {
+        const prompt = JSON.stringify({
+          request: task.request,
+          ...(task.clarification ? { clarification: task.clarification } : {}),
+          files: planned.files,
+          criteria: planned.criteria
+            .filter((item) => item.testable)
+            .map((item) => ({ id: item.id, text: item.text })),
+          ...(retry ? { retry } : {}),
+        });
+
+        const raw = await stageSession("tests", model, TEST_PROFILE, (timeoutMs) =>
+          task.testWriter!(standIn, model, prompt, {
+            timeoutMs,
+            profile: TEST_PROFILE,
+            signal: task.signal,
+          }),
+        );
+
+        try {
+          const frozen = parseTests(raw, planned);
+
+          trace("agent_tests_completed", {
+            model,
+            outcome: "valid",
+            files: frozen.files.length,
+            tests: frozen.testIds.length,
+            sha256: frozen.hash,
+            configHash: runConfig.configHash,
+          });
+
+          return frozen;
+        } catch (error) {
+          if (!(error instanceof TestsValidationError)) {
+            throw error;
+          }
+
+          trace("agent_tests_invalid", {
+            model,
+            outcome: "invalid",
+            reason: error.reason,
+            failure: "tests",
+            retry: round,
+            configHash: runConfig.configHash,
+          });
+
+          if (round >= maxRetries || !budget.canAfford()) {
+            throw error;
+          }
+
+          attempts.push({
+            attempt: 0,
+            model,
+            outcome: "tests_invalid_retry",
+            stage: "tests",
+            failure: "tests",
+            signature: error.reason,
+          });
+
+          retry = error.reason;
+        }
+      }
+    } finally {
+      await standIn.dispose();
+    }
+  }
+
+  /** Runs the frozen tests; without a runner every criterion is not_run (never passed). */
+  async function criteriaStage(
+    frozen: FrozenTests,
+    planned: Plan,
+    files: Source[],
+  ): Promise<TestRun> {
+    const run = task.runTests
+      ? await traceSpan("criteria_run", {}, () => task.runTests!(frozen, files, planned))
+      : { report: notRunReport(planned), messages: {} };
+
+    // Only the plan's own criteria can appear, and only as one of the three words.
+    const report: CriteriaReport = {};
+
+    for (const item of planned.criteria) {
+      const status = run.report[item.id];
+      report[item.id] = status === "passed" || status === "failed" ? status : "not_run";
+    }
+
+    trace("agent_criteria_result", { ...reportCounts(report), criteria: planned.criteria.length });
+
+    return { report, messages: run.messages };
+  }
+}
+
+/** What the coder is told it will be judged on: testable criteria and the testIDs the tests look for. */
+function acceptanceFor(planned: Plan, frozen: FrozenTests) {
+  return {
+    criteria: planned.criteria
+      .filter((item) => item.testable)
+      .map((item) => ({ id: item.id, text: item.text })),
+    testIds: frozen.testIds,
+  };
+}
+
+/** Failed criteria with a short assertion message each; this reaches the coder and nothing else. */
+function criteriaFeedback(failed: readonly string[], run: TestRun): string {
+  return JSON.stringify(
+    failed.map((id) => ({ criterion: id, message: (run.messages[id] ?? "").slice(0, 300) })),
+  );
 }
 
 /**
  * The validation record kept with a snapshot, both sealed locally and stored: the validator's own output
  * plus the attempts and the pinned run config. The run's own fields win over anything the validator returns.
+ * Stage output appears as counts, hashes and status words only, and only when the stage ran, so a flag-off
+ * record is unchanged.
  */
 export function recordedValidation(
   validation: Record<string, unknown>,
   attempts: readonly Attempt[],
   runConfig: RunConfig,
-  plan?: Plan,
+  stages: {
+    plan?: Plan;
+    tests?: { schemaVersion: number; files: number; testIds: number; hash: string };
+    criteria?: CriteriaReport;
+    /** Hash of the user's clarification, so the record shows an answer shaped the run without storing it. */
+    clarificationSha256?: string;
+  } = {},
 ) {
-  // The plan appears as counts only, and only when the stage ran, so a flag-off record is unchanged.
   const recorded: Record<string, unknown> = { ...validation, attempts, runConfig };
 
-  if (plan) {
-    recorded.plan = planSummary(plan);
-  } else {
-    delete recorded.plan; // Only the run itself may claim a plan ran.
+  // Only the run itself may claim a stage ran.
+  delete recorded.plan;
+  delete recorded.tests;
+  delete recorded.criteria;
+  delete recorded.clarification;
+
+  if (stages.plan) {
+    recorded.plan = planSummary(stages.plan);
+  }
+
+  if (stages.tests) {
+    recorded.tests = stages.tests;
+  }
+
+  if (stages.criteria) {
+    recorded.criteria = stages.criteria;
+  }
+
+  if (stages.clarificationSha256) {
+    recorded.clarification = { sha256: stages.clarificationSha256 };
   }
 
   return recorded;

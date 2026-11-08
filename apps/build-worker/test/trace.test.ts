@@ -154,6 +154,46 @@ test("run config fields keep only hashes, plain names and numbers", () => {
   }
 });
 
+test("test and criteria events keep only counts, hashes and fixed words, never test text", () => {
+  const records: Record<string, unknown>[] = [];
+  const hash = "a".repeat(64);
+
+  withTrace(
+    {},
+    () => {
+      trace("agent_tests_completed", {
+        outcome: "valid",
+        files: 2,
+        tests: 3,
+        sha256: hash,
+        failure: "tests",
+        reason: "coverage",
+      });
+
+      trace("agent_criteria_result", { passed: 1, failed: 1, notRun: 2, criteria: 4 });
+
+      trace("agent_tests_invalid", {
+        tests: "three",
+        sha256: "not a hash",
+        testContent: "it('secret test body', () => {})",
+        testIds: ["secret-id"],
+        message: "expected 'secret request detail' to be shown",
+        criteriaReport: { AC1: "passed" },
+      });
+    },
+    (record) => records.push(record),
+  );
+
+  assert.equal(records[0]!.tests, 3);
+  assert.equal(records[0]!.sha256, hash);
+  assert.equal(records[0]!.reason, "coverage");
+  assert.deepEqual([records[1]!.passed, records[1]!.failed, records[1]!.notRun], [1, 1, 2]);
+
+  for (const key of ["tests", "sha256", "testContent", "testIds", "message", "criteriaReport"]) {
+    assert.equal(key in records[2]!, false, key);
+  }
+});
+
 test("plan events keep only counts and fixed words, never plan text or paths", () => {
   const records: Record<string, unknown>[] = [];
 

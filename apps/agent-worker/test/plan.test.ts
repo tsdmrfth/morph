@@ -4,6 +4,7 @@ import {
   MAX_PLAN_BYTES,
   PlanValidationError,
   parsePlan,
+  planBlock,
   planBlocksCoding,
   planSummary,
 } from "../src/plan.ts";
@@ -11,14 +12,14 @@ import {
 const parent = [{ path: "src/App.tsx" }, { path: "src/util.ts" }, { path: "package.json" }];
 
 const good = () => ({
-  schemaVersion: 1,
+  schemaVersion: 2,
   files: [
     { path: "user-app/src/App.tsx", action: "modify" },
     { path: "user-app/src/Counter.tsx", action: "create" },
   ],
   criteria: [
-    { id: "AC1", text: "A counter is shown" },
-    { id: "AC2", text: "Tapping the button adds one" },
+    { id: "AC1", text: "A counter is shown", testable: true },
+    { id: "AC2", text: "Tapping the button adds one", testable: false },
   ],
   packages: [],
   validation: { path: "static_and_runner" },
@@ -48,7 +49,7 @@ const withChange = (change: (plan: ReturnType<typeof good>) => void) => {
 test("a well-formed plan is accepted and summarised by counts only", () => {
   const plan = parsePlan(JSON.stringify(good()), parent);
   assert.equal(plan.files.length, 2);
-  assert.deepEqual(planSummary(plan), { schemaVersion: 1, files: 2, criteria: 2 });
+  assert.deepEqual(planSummary(plan), { schemaVersion: 2, files: 2, criteria: 2, testable: 1 });
   assert.equal(planBlocksCoding(plan), false);
 });
 
@@ -67,7 +68,7 @@ test("oversized output is rejected before parsing", () => {
 
 test("unknown keys, missing keys and wrong versions are schema errors", () => {
   assert.equal(reasonOf(withChange((p) => Object.assign(p, { extra: 1 }))), "schema");
-  assert.equal(reasonOf(withChange((p) => Object.assign(p, { schemaVersion: 2 }))), "schema");
+  assert.equal(reasonOf(withChange((p) => Object.assign(p, { schemaVersion: 1 }))), "schema");
 
   assert.equal(
     reasonOf(withChange((p) => Object.assign(p, { validation: { path: "x" } }))),
@@ -159,7 +160,7 @@ test("file and criteria counts are bounded", () => {
 test("criteria IDs are AC1..ACn in order and text is bounded", () => {
   const ids = (list: string[]) =>
     withChange((p) => {
-      p.criteria = list.map((id) => ({ id, text: "x" }));
+      p.criteria = list.map((id) => ({ id, text: "x", testable: true }));
     });
 
   assert.equal(reasonOf(ids(["AC2"])), "criteria");
@@ -169,7 +170,7 @@ test("criteria IDs are AC1..ACn in order and text is bounded", () => {
   assert.equal(
     reasonOf(
       withChange((p) => {
-        p.criteria = [{ id: "AC1", text: "x".repeat(301) }];
+        p.criteria = [{ id: "AC1", text: "x".repeat(301), testable: true }];
       }),
     ),
     "criteria",
@@ -194,8 +195,55 @@ test("an uncertain plan needs a reason and blocks coding", () => {
     });
 
   assert.equal(reasonOf(flagged([])), "uncertain");
-  assert.equal(reasonOf(flagged(["a", "b", "c", "d", "e", "f"])), "uncertain");
-  assert.equal(planBlocksCoding(parsePlan(flagged(["unclear request"]), parent)), true);
+
+  assert.equal(
+    reasonOf(flagged(["ambiguous_target", "missing_detail", "out_of_scope", "x"])),
+    "uncertain",
+  );
+
+  assert.equal(reasonOf(flagged(["ambiguous_target", "ambiguous_target"])), "uncertain");
+  assert.equal(reasonOf(flagged(["the button colour is unclear"])), "uncertain");
+  const plan = parsePlan(flagged(["ambiguous_target", "missing_detail"]), parent);
+  assert.equal(planBlocksCoding(plan), true);
+  assert.equal(planBlock(plan), "uncertain");
+});
+
+test("criteria must say whether they are testable", () => {
+  assert.equal(
+    reasonOf(
+      withChange((p) => {
+        p.criteria = [{ id: "AC1", text: "x" }];
+      }),
+    ),
+    "schema",
+  );
+
+  assert.equal(
+    reasonOf(
+      withChange((p) => {
+        p.criteria = [{ id: "AC1", text: "x", testable: "yes" }];
+      }),
+    ),
+    "criteria",
+  );
+});
+
+test("a needed package is a dependency block, and unsure wins over it", () => {
+  const plan = (change: Record<string, unknown>) =>
+    parsePlan(
+      withChange((p) => Object.assign(p, change)),
+      parent,
+    );
+
+  const pkg = { packages: [{ name: "left-pad", reason: "pad" }] };
+  assert.equal(planBlock(plan(pkg)), "dependency");
+
+  assert.equal(
+    planBlock(plan({ ...pkg, uncertain: { flag: true, reasons: ["missing_detail"] } })),
+    "uncertain",
+  );
+
+  assert.equal(planBlock(plan({})), undefined);
 });
 
 test("paths are unique ignoring case and new files cannot sit under an existing file", () => {

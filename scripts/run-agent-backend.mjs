@@ -76,7 +76,13 @@ try {
     );
 
   if (command === "serve") {
-    const server = backendServer({ client, head, allowPublish: env.MORPH_ALLOW_PUBLISH === "1" });
+    const server = backendServer({
+      client,
+      head,
+      allowPublish: env.MORPH_ALLOW_PUBLISH === "1",
+      allowClarify: env.MORPH_ALLOW_CLARIFY === "1",
+    });
+
     // Must outlast the EAS channel:view call made while handling /requests.
     server.requestTimeout = 90000;
     server.headersTimeout = 10000;
@@ -110,9 +116,15 @@ try {
       edit: (workspace, model, prompt, report, run) =>
         runClaude(workspace, auth, model, prompt, report, run),
       // Plan stage ships dark: MORPH_AGENT_PLAN_STAGE=1 turns it on; each job pins it in its run config.
-      plan: (workspace, model, prompt, run) =>
+      plan: (workspace, model, prompt, run, report) =>
+        runClaude(workspace, auth, model, prompt, report, run),
+      // Test writer ships dark too. It needs the plan stage (the job fails closed without it).
+      testWriter: (workspace, model, prompt, run) =>
         runClaude(workspace, auth, model, prompt, undefined, run),
-      stages: { plan: env.MORPH_AGENT_PLAN_STAGE === "1" },
+      stages: {
+        plan: env.MORPH_AGENT_PLAN_STAGE === "1",
+        testWriter: env.MORPH_AGENT_TEST_WRITER === "1",
+      },
     };
 
     const workerId = `agent-${randomUUID()}`;
@@ -129,12 +141,18 @@ try {
           console.log(
             JSON.stringify(
               output
-                ? {
-                    event: "agent_completed",
-                    jobId: output.jobId,
-                    requestId: output.requestId,
-                    snapshotId: output.snapshotId,
-                  }
+                ? output.awaitingUser
+                  ? {
+                      event: "agent_awaiting_user",
+                      jobId: output.jobId,
+                      requestId: output.requestId,
+                    }
+                  : {
+                      event: "agent_completed",
+                      jobId: output.jobId,
+                      requestId: output.requestId,
+                      snapshotId: output.snapshotId,
+                    }
                 : { event: "agent_idle" },
             ),
           );

@@ -49,11 +49,25 @@ export function result<T>(response: {
 }
 
 /** Keeps a running job's lease fresh. Failures are ignored: an expired lease is the recovery path. */
-export function startHeartbeat(client: Client, jobId: string, workerId: string, everyMs = 60_000) {
+export function startHeartbeat(
+  client: Client,
+  jobId: string,
+  workerId: string,
+  everyMs = 60_000,
+  onLost?: () => void,
+) {
   const timer = setInterval(() => {
     void (async () => {
       try {
-        await client.rpc("heartbeat_job", { p_job_id: jobId, p_worker_id: workerId });
+        const { error } = await client.rpc("heartbeat_job", {
+          p_job_id: jobId,
+          p_worker_id: workerId,
+        });
+
+        // The database says this worker no longer holds the job: another claim may own it now.
+        if (error && /job_not_running/.test(error.message ?? "")) {
+          onLost?.();
+        }
       } catch {
         /* lease expiry is the recovery path */
       }

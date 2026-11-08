@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Budget } from "../src/budget.ts";
 import { AgentEditError } from "../src/failures.ts";
-import { PlanUncertainError, PlanValidationError } from "../src/plan.ts";
+import { PlanDependencyError, PlanUncertainError, PlanValidationError } from "../src/plan.ts";
 import { PLAN_PROFILE } from "../src/profiles.ts";
 import { hash, inventory } from "../src/snapshot.ts";
 import { generateSnapshot, type AgentTask } from "../src/workflow.ts";
@@ -31,9 +31,9 @@ const GOOD = "export default function App() { return 1; }";
 
 const plan = (change: Record<string, unknown> = {}) =>
   JSON.stringify({
-    schemaVersion: 1,
+    schemaVersion: 2,
     files: [{ path: "user-app/src/App.tsx", action: "modify" }],
-    criteria: [{ id: "AC1", text: "Shows one" }],
+    criteria: [{ id: "AC1", text: "Shows one", testable: true }],
     packages: [],
     validation: { path: "static_and_runner" },
     uncertain: { flag: false, reasons: [] },
@@ -139,7 +139,13 @@ test("with the flag on a valid plan runs first, then coding, and is recorded as 
     assert.deepEqual(r.order, ["edit"]);
 
     const sealed = JSON.parse(await readFile(join(done.root, "validation.json"), "utf8"));
-    assert.deepEqual(sealed.validation.plan, { schemaVersion: 1, files: 1, criteria: 1 });
+
+    assert.deepEqual(sealed.validation.plan, {
+      schemaVersion: 2,
+      files: 1,
+      criteria: 1,
+      testable: 1,
+    });
 
     const completed = events(r.records, "agent_plan_completed")[0]!;
     assert.equal(completed.outcome, "valid");
@@ -172,27 +178,47 @@ test("an invalid plan stops the run before coding with a plan failure and no lea
   }
 });
 
-test("an uncertain plan or one that needs a package stops with agent_plan_uncertain", async () => {
-  for (const change of [
-    { uncertain: { flag: true, reasons: ["unclear"] } },
-    { packages: [{ name: "left-pad", reason: "pad" }] },
-  ]) {
-    const r = await run({ stages: { plan: true }, plan: async () => plan(change) });
+test("an uncertain plan stops with agent_plan_uncertain and its fixed reasons", async () => {
+  const r = await run({
+    stages: { plan: true },
+    plan: async () => plan({ uncertain: { flag: true, reasons: ["missing_detail"] } }),
+  });
 
-    try {
-      await assert.rejects(r.promise, (error: Error) => {
-        assert.ok(error instanceof PlanUncertainError);
-        assert.equal(error.message, "agent_plan_uncertain");
+  try {
+    await assert.rejects(r.promise, (error: Error) => {
+      assert.ok(error instanceof PlanUncertainError);
+      assert.equal(error.message, "agent_plan_uncertain");
+      assert.deepEqual(error.reasons, ["missing_detail"]);
 
-        return true;
-      });
+      return true;
+    });
 
-      assert.deepEqual(r.order, []);
-      assert.equal(events(r.records, "agent_plan_completed")[0]!.outcome, "uncertain");
-      assert.equal(JSON.stringify(r.records).includes("left-pad"), false);
-    } finally {
-      await r.cleanup();
-    }
+    assert.deepEqual(r.order, []);
+    assert.equal(events(r.records, "agent_plan_completed")[0]!.outcome, "uncertain");
+  } finally {
+    await r.cleanup();
+  }
+});
+
+test("a plan that needs a package fails with agent_plan_needs_dependency", async () => {
+  const r = await run({
+    stages: { plan: true },
+    plan: async () => plan({ packages: [{ name: "left-pad", reason: "pad" }] }),
+  });
+
+  try {
+    await assert.rejects(r.promise, (error: Error) => {
+      assert.ok(error instanceof PlanDependencyError);
+      assert.equal(error.message, "agent_plan_needs_dependency");
+
+      return true;
+    });
+
+    assert.deepEqual(r.order, []);
+    assert.equal(events(r.records, "agent_plan_completed")[0]!.outcome, "dependency");
+    assert.equal(JSON.stringify(r.records).includes("left-pad"), false);
+  } finally {
+    await r.cleanup();
   }
 });
 
@@ -280,18 +306,38 @@ test("a plan retry that does not fit the budget ends the run", async () => {
   }
 });
 
-test("neither criteria text nor uncertainty reasons reach the trace", async () => {
+test("an uncertain plan leaves only its fixed reason words in the trace, never criteria text", async () => {
   const r = await run({
     stages: { plan: true },
     plan: async () =>
       plan({
-        criteria: [{ id: "AC1", text: "private criterion wording" }],
-        uncertain: { flag: true, reasons: ["private uncertainty wording"] },
+        criteria: [{ id: "AC1", text: "private criterion wording", testable: true }],
+        uncertain: { flag: true, reasons: ["missing_detail"] },
       }),
   });
 
   try {
     await assert.rejects(r.promise, PlanUncertainError);
+    const logged = JSON.stringify(r.records);
+    assert.equal(logged.includes("private criterion wording"), false);
+    assert.equal(logged.includes("secret request detail"), false);
+  } finally {
+    await r.cleanup();
+  }
+});
+
+test("neither criteria text nor free-text uncertainty reasons reach the trace", async () => {
+  const r = await run({
+    stages: { plan: true },
+    plan: async () =>
+      plan({
+        criteria: [{ id: "AC1", text: "private criterion wording", testable: true }],
+        uncertain: { flag: true, reasons: ["private uncertainty wording"] },
+      }),
+  });
+
+  try {
+    await assert.rejects(r.promise, PlanValidationError);
     const logged = JSON.stringify(r.records);
     assert.equal(logged.includes("private criterion wording"), false);
     assert.equal(logged.includes("private uncertainty wording"), false);
@@ -301,7 +347,8 @@ test("neither criteria text nor uncertainty reasons reach the trace", async () =
 
   const bad = await run({
     stages: { plan: true },
-    plan: async () => plan({ criteria: [{ id: "AC9", text: "private bad wording" }] }),
+    plan: async () =>
+      plan({ criteria: [{ id: "AC9", text: "private bad wording", testable: true }] }),
   });
 
   try {

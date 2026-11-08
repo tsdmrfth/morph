@@ -152,6 +152,8 @@ export interface ClaudeRunOptions {
   profile?: StageProfile;
   /** Session ceiling in ms; the workflow passes min(profile ceiling, remaining budget). */
   timeoutMs?: number;
+  /** Aborts the session when the job lease is lost. */
+  signal?: AbortSignal;
   /** Injectable SDK entry point, for tests only. */
   query?: typeof query;
 }
@@ -186,6 +188,14 @@ async function runClaudeSession(
     () => abortController.abort(),
     Math.min(run.timeoutMs ?? profile.timeoutMs, profile.timeoutMs),
   );
+
+  const stop = () => abortController.abort();
+
+  if (run.signal?.aborted) {
+    stop();
+  }
+
+  run.signal?.addEventListener("abort", stop, { once: true });
 
   let stream: ReturnType<typeof query> | undefined;
   let success = false;
@@ -251,6 +261,7 @@ async function runClaudeSession(
     throw error;
   } finally {
     clearTimeout(timeout);
+    run.signal?.removeEventListener("abort", stop);
     stream?.close();
   }
 }

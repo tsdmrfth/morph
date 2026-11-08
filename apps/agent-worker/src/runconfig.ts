@@ -1,6 +1,12 @@
 import { createHash } from "node:crypto";
-import { MIN_SESSION_MS, MAX_TRANSIENT_RETRIES, TRANSIENT_WAITS_MS } from "./budget.ts";
-import { PLAN_PROFILE, type StageProfile } from "./profiles.ts";
+import {
+  MAX_STAGE_RETRIES,
+  MIN_SESSION_MS,
+  MAX_TRANSIENT_RETRIES,
+  TRANSIENT_WAITS_MS,
+} from "./budget.ts";
+import { PLAN_PROFILE, TEST_PROFILE, type StageProfile } from "./profiles.ts";
+import { MAX_TEST_FILES, MAX_TEST_FILE_BYTES, MAX_TESTS_TOTAL_BYTES } from "./tests.ts";
 import { MODELS } from "./routing.ts";
 
 /** Stages that may run. Later stages ship dark: a flag flips here, never mid-run. */
@@ -42,6 +48,18 @@ export interface RunConfig {
     maxTurns: number;
     tools: readonly string[];
     timeoutMs: number;
+    /** How many times an invalid plan is asked for again before the run ends. */
+    maxRetries: number;
+  };
+  /** Present only when the test writer is on, for the same reason. */
+  testWriter?: {
+    profile: string;
+    promptHash: string;
+    model: string;
+    maxTurns: number;
+    timeoutMs: number;
+    maxRetries: number;
+    limits: { files: number; fileBytes: number; totalBytes: number };
   };
   /** sha256 of the canonical JSON of every field above. */
   configHash: string;
@@ -104,6 +122,24 @@ export function createRunConfig(input: RunConfigInput): Readonly<RunConfig> {
             maxTurns: PLAN_PROFILE.maxTurns,
             tools: [...PLAN_PROFILE.tools],
             timeoutMs: PLAN_PROFILE.timeoutMs,
+            maxRetries: MAX_STAGE_RETRIES,
+          },
+        }
+      : {}),
+    ...(input.stages?.testWriter
+      ? {
+          testWriter: {
+            profile: TEST_PROFILE.name,
+            promptHash: sha256(TEST_PROFILE.systemPrompt),
+            model: MODELS.initial,
+            maxTurns: TEST_PROFILE.maxTurns,
+            timeoutMs: TEST_PROFILE.timeoutMs,
+            maxRetries: MAX_STAGE_RETRIES,
+            limits: {
+              files: MAX_TEST_FILES,
+              fileBytes: MAX_TEST_FILE_BYTES,
+              totalBytes: MAX_TESTS_TOTAL_BYTES,
+            },
           },
         }
       : {}),

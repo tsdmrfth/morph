@@ -1,6 +1,6 @@
 import { editablePath, type Source } from "@morph/validation";
 
-export const PLAN_SCHEMA_VERSION = 1;
+export const PLAN_SCHEMA_VERSION = 2;
 
 export const MAX_PLAN_BYTES = 32 * 1024;
 
@@ -14,6 +14,8 @@ export interface PlanCriterion {
   /** Stable ID, AC1..ACn in order, so later stages can refer to a criterion. */
   id: string;
   text: string;
+  /** False for criteria a unit test cannot show (looks, animation). Only testable ones gate later checks. */
+  testable: boolean;
 }
 
 export interface PlanPackage {
@@ -21,13 +23,18 @@ export interface PlanPackage {
   reason: string;
 }
 
+/** Fixed words for why a plan is unsure; never free text, so they can be stored and shown. */
+export const UNCERTAIN_REASONS = ["ambiguous_target", "missing_detail", "out_of_scope"] as const;
+
+export type UncertainReason = (typeof UNCERTAIN_REASONS)[number];
+
 export interface Plan {
-  schemaVersion: 1;
+  schemaVersion: 2;
   files: PlanFile[];
   criteria: PlanCriterion[];
   packages: PlanPackage[];
   validation: { path: "static_and_runner" };
-  uncertain: { flag: boolean; reasons: string[] };
+  uncertain: { flag: boolean; reasons: UncertainReason[] };
 }
 
 /** Why a plan was rejected. A fixed word, never plan text, so it can be logged and traced. */
@@ -53,11 +60,22 @@ export class PlanValidationError extends Error {
   }
 }
 
-/** The plan is valid but the run must not code from it: the planner was unsure or wants a dependency. */
+/** The plan is valid but the planner is unsure what the user wants. Carries fixed reason words only. */
 export class PlanUncertainError extends Error {
-  constructor() {
+  readonly reasons: readonly UncertainReason[];
+
+  constructor(reasons: readonly UncertainReason[] = []) {
     super("agent_plan_uncertain");
     this.name = "PlanUncertainError";
+    this.reasons = reasons;
+  }
+}
+
+/** The plan needs a new dependency. The user cannot answer that away, so it is a failure, not a question. */
+export class PlanDependencyError extends Error {
+  constructor() {
+    super("agent_plan_needs_dependency");
+    this.name = "PlanDependencyError";
   }
 }
 
@@ -174,13 +192,21 @@ export function parsePlan(raw: string, parent: readonly Pick<Source, "path">[]):
   });
 
   const criteria = list(root.criteria, 1, 12, "criteria").map((item, index): PlanCriterion => {
-    const entry = exactKeys(item, ["id", "text"]);
+    const entry = exactKeys(item, ["id", "text", "testable"]);
 
     if (entry.id !== `AC${index + 1}`) {
       return fail("criteria");
     }
 
-    return { id: entry.id as string, text: text(entry.text, 300, "criteria") };
+    if (typeof entry.testable !== "boolean") {
+      return fail("criteria");
+    }
+
+    return {
+      id: entry.id as string,
+      text: text(entry.text, 300, "criteria"),
+      testable: entry.testable,
+    };
   });
 
   const packages = list(root.packages, 0, 10, "packages").map((item): PlanPackage => {
@@ -206,9 +232,17 @@ export function parsePlan(raw: string, parent: readonly Pick<Source, "path">[]):
     fail("uncertain");
   }
 
-  const reasons = list(uncertain.reasons, uncertain.flag ? 1 : 0, 5, "uncertain").map((reason) =>
-    text(reason, 200, "uncertain"),
-  );
+  const reasons = list(uncertain.reasons, uncertain.flag ? 1 : 0, 3, "uncertain").map((reason) => {
+    if (!UNCERTAIN_REASONS.includes(reason as UncertainReason)) {
+      return fail("uncertain");
+    }
+
+    return reason as UncertainReason;
+  });
+
+  if (new Set(reasons).size !== reasons.length) {
+    fail("uncertain");
+  }
 
   return {
     schemaVersion: PLAN_SCHEMA_VERSION,
@@ -220,9 +254,18 @@ export function parsePlan(raw: string, parent: readonly Pick<Source, "path">[]):
   };
 }
 
+/** What stops a run from coding off this plan, if anything. Unsure comes first: a question beats a refusal. */
+export function planBlock(plan: Plan): "uncertain" | "dependency" | undefined {
+  if (plan.uncertain.flag) {
+    return "uncertain";
+  }
+
+  return plan.packages.length > 0 ? "dependency" : undefined;
+}
+
 /** The run may code from a plan only when the planner is sure and wants no new dependency. */
 export function planBlocksCoding(plan: Plan): boolean {
-  return plan.uncertain.flag || plan.packages.length > 0;
+  return planBlock(plan) !== undefined;
 }
 
 /** Counts only: what a stored record or trace may say about a plan. */
@@ -231,5 +274,6 @@ export function planSummary(plan: Plan) {
     schemaVersion: plan.schemaVersion,
     files: plan.files.length,
     criteria: plan.criteria.length,
+    testable: plan.criteria.filter((criterion) => criterion.testable).length,
   };
 }

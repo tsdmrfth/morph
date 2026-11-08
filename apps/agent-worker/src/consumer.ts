@@ -1,7 +1,13 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Tables } from "@morph/db";
-import { assert, result, startHeartbeat, type Client } from "../../build-worker/src/common.ts";
+import {
+  assert,
+  json,
+  result,
+  startHeartbeat,
+  type Client,
+} from "../../build-worker/src/common.ts";
 import { loadSnapshot, storeChild } from "../../build-worker/src/snapshots.ts";
 import { validateInRunner, SnapshotValidationError } from "../../build-worker/src/materialize.ts";
 import {
@@ -9,7 +15,11 @@ import {
   recordedValidation,
   RepairableValidationError,
   type AgentTask,
+  type StageState,
 } from "./workflow.ts";
+import { PlanDependencyError, PlanUncertainError, PlanValidationError } from "./plan.ts";
+import { TestsValidationError } from "./tests.ts";
+import type { Json } from "@morph/db";
 import { hash, inventory, readSnapshot } from "./snapshot.ts";
 import { trace, traceSpan, safeErrorChain, withTrace } from "../../build-worker/src/trace.ts";
 
@@ -18,11 +28,54 @@ export interface ConsumerOptions {
   outputRoot: string;
   edit: AgentTask["edit"];
   plan?: AgentTask["plan"];
+  testWriter?: AgentTask["testWriter"];
+  runTests?: AgentTask["runTests"];
   /** Stage flags, read once per job and pinned into the run config. */
   stages?: AgentTask["stages"];
   head(platform: string, runtime: string): Promise<{ group: string; branch: string }>;
   publicEnv: Record<string, string>;
 }
+
+/** How long a question waits for its answer. Short on purpose: the channel stays blocked meanwhile. */
+export const CLARIFICATION_TTL_SECONDS = 2 * 60 * 60;
+
+/** The publish bar was not met: a criterion that has to pass did not. */
+export class CriteriaUnmetError extends Error {
+  constructor() {
+    super("agent_criteria_unmet");
+    this.name = "CriteriaUnmetError";
+  }
+}
+
+/**
+ * The fixed code a stage failure ends the request with, so the user sees why. Everything else stays the
+ * generic code: provider errors and source-origin diagnostics never reach API-visible rows.
+ */
+export function failureCodeFor(error: unknown): string {
+  if (error instanceof PlanUncertainError) {
+    return "agent_plan_uncertain";
+  }
+
+  if (error instanceof PlanDependencyError) {
+    return "agent_plan_needs_dependency";
+  }
+
+  if (error instanceof PlanValidationError) {
+    return "agent_plan_invalid";
+  }
+
+  if (error instanceof TestsValidationError) {
+    return "agent_tests_invalid";
+  }
+
+  if (error instanceof CriteriaUnmetError) {
+    return "agent_criteria_unmet";
+  }
+
+  return "agent_pipeline_failed";
+}
+
+const anyStage = (stages: AgentTask["stages"]) => Boolean(stages?.plan || stages?.testWriter);
 
 export async function consumeAgentJob(client: Client, workerId: string, options: ConsumerOptions) {
   const job = result(await client.rpc("claim_agent_job", { p_worker_id: workerId }))?.[0];
@@ -62,10 +115,12 @@ async function processAgentJobInner(
     console.log(JSON.stringify({ event: "request_progress", requestId, code }));
   };
 
-  const stopHeartbeat = startHeartbeat(client, job.id, workerId);
+  const lease = new AbortController();
+  const stopHeartbeat = startHeartbeat(client, job.id, workerId, 60_000, () => lease.abort());
+  let request: Tables<"agent_requests"> | null | undefined;
 
   try {
-    const request = result(
+    request = result(
       await client
         .from("agent_requests")
         .select("*")
@@ -76,6 +131,7 @@ async function processAgentJobInner(
     );
 
     assert(request, "agent_request_missing");
+    const claimed = request;
 
     const build = result(
       await client
@@ -102,10 +158,29 @@ async function processAgentJobInner(
     const stored = await traceSpan(
       "load_base_snapshot",
       { snapshotId: request.base_snapshot_id },
-      () => loadSnapshot(client, request.base_snapshot_id, job.user_id),
+      () => loadSnapshot(client, claimed.base_snapshot_id, job.user_id),
     );
 
     const parent = { ...stored.manifest, files: stored.files, lock: stored.lock };
+
+    // Flags are pinned by the first claim. A later claim (reclaim or an answered question) reads them back
+    // instead of the worker's current settings. A first flag-off claim makes no extra calls.
+    const saved = job.attempt > 1 ? await loadStages(client, claimed.id) : undefined;
+    const stages = (saved?.run_stages as AgentTask["stages"] | undefined) ?? options.stages;
+
+    // Cheap refusal first: with the test writer on and nothing to run its tests, a publish can never pass.
+    if (claimed.publish_requested && stages?.testWriter && !options.runTests) {
+      throw new CriteriaUnmetError();
+    }
+
+    if (anyStage(stages) && !saved) {
+      await saveStage(client, job.id, workerId, stages, null, null);
+    }
+
+    const clarification =
+      claimed.clarify_requested && job.attempt > 1
+        ? await loadAnswer(client, claimed.id)
+        : undefined;
 
     const generated = await generateSnapshot({
       parent,
@@ -115,7 +190,25 @@ async function processAgentJobInner(
       contract: await readFile(join(options.repo, "packages/shell-api/src/index.d.ts")),
       edit: options.edit,
       plan: options.plan,
-      stages: options.stages,
+      testWriter: options.testWriter,
+      runTests: options.runTests,
+      stages,
+      clarification,
+      signal: lease.signal,
+      resume: saved?.stage_state ? (saved.stage_state as unknown as StageState) : undefined,
+      checkpoint: async (state) => {
+        try {
+          await saveStage(client, job.id, workerId, stages, state.configHash, state);
+        } catch (error) {
+          // A checkpoint only speeds up a resume. Losing the lease is the one failure that must stop the run.
+          if (error instanceof StageWriteFencedError) {
+            lease.abort();
+            throw error;
+          }
+
+          trace("agent_checkpoint_failed", { errors: safeErrorChain(error) });
+        }
+      },
       validate: async (files) => {
         const sourceFiles = inventory(files);
         const sourceManifestHash = hash(JSON.stringify(sourceFiles));
@@ -143,11 +236,21 @@ async function processAgentJobInner(
       },
     });
 
+    // With a stage bar on, a publish needs every testable criterion passed. Not run counts as not passed.
+    if (claimed.publish_requested && generated.criteriaMet === false) {
+      throw new CriteriaUnmetError();
+    }
+
     assert(
       (await options.head(build.platform, build.runtime_version)).group ===
         request.expected_group_id,
       "eas_head_changed",
     );
+
+    // Storing a child snapshot is not fenced by job id in the database, so check the lease right before it.
+    if (lease.signal.aborted) {
+      throw new Error("agent_lease_lost");
+    }
 
     const verified = await readSnapshot(generated.root, generated.manifestHash);
 
@@ -161,7 +264,12 @@ async function processAgentJobInner(
             generated.validation,
             generated.attempts,
             generated.runConfig,
-            generated.plan,
+            {
+              plan: generated.plan,
+              tests: generated.tests,
+              criteria: generated.criteria,
+              clarificationSha256: generated.clarificationSha256,
+            },
           ),
         }),
     );
@@ -206,21 +314,141 @@ async function processAgentJobInner(
   } catch (error) {
     trace("agent_job_failed", { errors: safeErrorChain(error) });
 
+    // Lease lost: another claim may own the request now, so this worker must not touch its state again.
+    if (lease.signal.aborted && !completionStarted) {
+      throw new Error("agent_lease_lost", { cause: error });
+    }
+
     if (!completionStarted) {
+      if (
+        error instanceof PlanUncertainError &&
+        request?.clarify_requested &&
+        (await park(client, job.id, workerId, error.reasons))
+      ) {
+        return {
+          jobId: job.id,
+          requestId,
+          awaitingUser: true as const,
+          reasons: [...error.reasons],
+        };
+      }
+
       result(
         await client.rpc("finish_agent_job", {
           p_job_id: job.id,
           p_worker_id: workerId,
-          p_error_code: "agent_pipeline_failed",
+          p_error_code: failureCodeFor(error),
         }),
       );
     }
 
     // Do not persist provider errors or source-origin diagnostics in API-visible rows/logs.
-    throw new Error(completionStarted ? "agent_completion_uncertain" : "agent_pipeline_failed", {
+    throw new Error(completionStarted ? "agent_completion_uncertain" : failureCodeFor(error), {
       cause: error,
     });
   } finally {
     stopHeartbeat();
+  }
+}
+
+async function loadStages(client: Client, requestId: string) {
+  return (
+    result(
+      await client
+        .from("agent_request_stages")
+        .select("run_stages,stage_state")
+        .eq("request_id", requestId)
+        .maybeSingle(),
+    ) ?? undefined
+  );
+}
+
+async function loadAnswer(client: Client, requestId: string) {
+  const row = result(
+    await client
+      .from("request_clarifications")
+      .select("answer")
+      .eq("request_id", requestId)
+      .maybeSingle(),
+  );
+
+  return row?.answer ?? undefined;
+}
+
+/** The database fenced this write: the job is no longer this worker's. */
+export class StageWriteFencedError extends Error {
+  constructor() {
+    super("agent_lease_lost");
+    this.name = "StageWriteFencedError";
+  }
+}
+
+/** Fenced by job id and worker id in the database, so a worker that lost its lease cannot write. */
+async function saveStage(
+  client: Client,
+  jobId: string,
+  workerId: string,
+  stages: AgentTask["stages"],
+  configHash: string | null,
+  state: StageState | null,
+) {
+  const { error } = await client.rpc("save_agent_stage", {
+    p_job_id: jobId,
+    p_worker_id: workerId,
+    p_run_stages: json(stages ?? {}),
+    p_config_hash: configHash as string,
+    p_state: (state ? json(state) : null) as Json,
+  });
+
+  if (error) {
+    // `select ... strict` finds no row for a job or request that is not running under this worker.
+    if (error.code === "P0002" || /job_not_running|no rows/.test(error.message ?? "")) {
+      throw new StageWriteFencedError();
+    }
+
+    throw new Error(`supabase_operation_failed:${error.code ?? "unknown"}`);
+  }
+}
+
+/**
+ * True when the request is now waiting for the user. The RPC is idempotent, so a transient failure (or a
+ * lost response) is retried; false only when the database says it cannot be asked (asked once already, or
+ * the client did not opt in), and the caller then ends the request with a fixed code instead.
+ */
+export async function park(
+  client: Client,
+  jobId: string,
+  workerId: string,
+  reasons: readonly string[],
+) {
+  for (let attempt = 1; ; attempt++) {
+    // The raw response, not result(): result() keeps only the error code, which cannot tell a refusal apart.
+    const { error } = await client
+      .rpc("park_agent_request", {
+        p_job_id: jobId,
+        p_worker_id: workerId,
+        p_reasons: [...reasons],
+        p_ttl_seconds: CLARIFICATION_TTL_SECONDS,
+      })
+      .then(
+        (response) => response,
+        (thrown: unknown) => ({
+          error: { message: String((thrown as Error)?.message), code: "network" },
+        }),
+      );
+
+    if (!error) {
+      return true;
+    }
+
+    if (/clarification_already_asked|clarification_not_requested/.test(error.message ?? "")) {
+      return false;
+    }
+
+    if (attempt >= 3) {
+      throw new Error(`supabase_operation_failed:${error.code ?? "unknown"}`);
+    }
+
+    await new Promise((resolve) => setTimeout(resolve, 200 * attempt));
   }
 }
