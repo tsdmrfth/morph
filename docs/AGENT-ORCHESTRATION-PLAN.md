@@ -83,8 +83,8 @@ yapılan değerlendirmenin ve önerilen yönün kaydıdır).
 - [x] Hata sınıfı: plan hatası → yalnız plan aşaması yeniden çalışır (en çok 1 kez, yalnız sabit neden kelimesiyle, onarım hakkı harcamaz; belirsiz/bağımlılık planı yeniden denenmez)
 
 #### Sonrası: bu işten kalanlar
-- [ ] Runner'da `test` fazı: `execute.mjs`'e `install`/`export` sonrası ayrı container'da, ağsız, güvenilir jest config'iyle (`--config --rootDir --ci --runInBand --json --outputFile`, cache hacimde, `--testTimeout`), yeni `/tests` mount'u (`containerArgs` yalnız `/input` ve `/snapshot` kabul ediyor). Jest/jest-expo/react-test-renderer yalnız `apps/shell` devDependency; `core/user-app`'e `@testing-library/react-native` eklemek `dependency_lock_hash`'i bozar, bu yüzden testler yalnız `react-test-renderer` ve `../src/App` kullanır. Test sonucu güvenlik sınırı değil kalite kapısı (test süreci raporlayıcıyla aynı süreçte). Başarısız/yüklenemeyen/atlanan test = test yazarı hatası → `not_run`, onarım hakkı harcamaz
-- [ ] Mobil UI: `RequestPanel.tsx` `succeeded/failed/reconcile_required` dışındaki her durumu "sürüyor" sayar; `awaiting_user` için soru gösterimi, cevap ve iptal akışı ve istemci `clarify` opt-in'i eklenmeden `MORPH_ALLOW_CLARIFY` açılmamalı
+- [x] Runner'da `test` fazı: `execute.mjs` `test` fazı `install` hacminde, ağsız (`--network none`), yeni salt-okunur `/tests` mount'u ile çalışır (`containerArgs` artık `/input`, `/snapshot`, `/tests` kabul eder). Jest `apps/shell` projesinden (jest-expo preset'i, `roots` yalnız test klasörü) `--ci --runInBand --json --outputFile` ile koşar; çıktısı atılır, dosya başına yalnız `{path, status, message}` kaydına indirgenir (mesaj 400 karakter, kontrol karakterleri ve renk kodları temiz). Yüklenemeyen/atlanan/sıfır testli dosya `failed` sayılır. `core/user-app`'e bağımlılık eklenmedi (`dependency_lock_hash` bozulmaz). Kontrolcü tarafı `testInRunner` (`materialize.ts`), dosya sonuçlarını `criteriaFromFiles` ile kriterlere katlar; `consumer.ts` `runnerTests` seçeneğiyle bağlar. **Gerçek container'da doğrulandı:** geçen test `passed`, `testID` bulamayan test `failed` + mesaj. **Image yeniden build edilmeli** (`docker build apps/build-worker/runner`): `execute.mjs` image içine kopyalanır, eski image `invalid_runner_phase` verir ve her kriter başarısız sayılır
+- [x] Mobil UI: `RequestPanel.tsx` `awaiting_user` için sabit kelimelerden türetilen soruyu gösterir, composer cevap alanına döner, `Cancel` düğmesi vardır; istek `clarify: true` ile gider, backend 403 `clarification_disabled` derse düz istekle bir kez yeniden dener ve oturum boyunca hatırlar; iptal/süre dolumu sabit mesajlarla gösterilir. Modelin yazdığı hiçbir metin ekrana gelmez. `MORPH_ALLOW_CLARIFY` artık açılabilir (yine de `MORPH_CLARIFY_TTL_SECONDS` ile bekleme süresi kısaltılabilir; bekleyen istek tek kanalı bloke eder)
 - [ ] Serbest metin netleştirme sorusu (temizlenmiş planlayıcı cümlesi): şimdilik yalnız sabit neden kodları (`ambiguous_target`, `missing_detail`, `out_of_scope`); metin, UI geldiğinde ayrı bayrakla düşünülür (enjeksiyon/kimlik avı yüzeyi)
 - [ ] Zombi worker: `append_request_event` iş sahipliğini denetlemiyor; lease kaybında `AbortSignal` ile çalışma durur, aşama yazımları `save_agent_stage` ile korunur ama olay yazımı değil
 - [ ] Kriter bazlı test kırılganlığı eval'de ölçülmeli (kaynak görmeden yazılan testler yanlış başarısızlık üretebilir); `testID` sözleşmesi ve `testable` işareti bunu azaltmak için var
@@ -224,3 +224,14 @@ yapılan değerlendirmenin ve önerilen yönün kaydıdır).
   MemoryService ile uçtan uca test edilmiyor (birim düzeyinde `park`, hata kodları, heartbeat ve workflow resume
   testleri var); bekleyen bir istek tek kanalı herkes için bloke eder (TTL 2 saat), `MORPH_ALLOW_CLARIFY` açılmadan
   önce bilinmeli; `GET /requests/:id` tembel süre dolumunu çalıştırmaz.
+- 2026-11-09: Önceki "hâlâ açık" listesinden kapananlar: runner `test` fazı ve mobil `awaiting_user` UI'ı (yukarıda);
+  `consumer.ts` park → cevap → devam akışı `MemoryService` ile uçtan uca testli (`consumer-flow.test.ts`: park çağrısı
+  nedenleri ve TTL'i, cevaplanan işin sabitlenmiş bayrakları ve cevabı plan/kodlayıcı prompt'una taşıması, clarify opt-in'i
+  olmayan isteğin parklanmak yerine sabit kodla bitmesi); `queue.integration.ts` artık `storage_and_grants`,
+  `pipeline_recovery` ve `agent_stages` migration'larını oynatır, `service_role` Supabase gibi `bypassrls` taşır ve
+  `supabase/tests/agent_stages.sql` senaryosunu `service_role` ile çalıştırır (geçici Postgres'te geçti);
+  park TTL'i `MORPH_CLARIFY_TTL_SECONDS` ile ayarlanır (60–7200 sn, varsayılan 2 saat). Düzeltme: `storeChild`
+  için "DB'de fence yok" bulgusu düşünüldüğü kadar ciddi değil: `finish_agent_job` iş + worker + `running` durumuyla
+  korunur, bu yüzden devralınmış bir worker yalnız kendi rastgele kimlikli, hiçbir yere bağlı olmayan bir snapshot
+  bırakabilir (çöp toplama konusu); yayın veya durum değişikliği yapamaz. Hâlâ açık: `append_request_event` fence'siz,
+  `GET /requests/:id` tembel süre dolumu çalıştırmaz, requeue `request_queued`/`request_running` olaylarını tekrar eder.
