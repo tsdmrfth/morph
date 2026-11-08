@@ -74,7 +74,7 @@ yapılan değerlendirmenin ve önerilen yönün kaydıdır).
 - [x] `sealSnapshot` metadatasına ve trace olaylarına yazılır; onarım sırasında değişmez
 
 #### Sonrası
-- [ ] Plan aşaması: `plan` profiliyle yapılandırılmış JSON (değişecek dosyalar, sabit ID'li kabul kriterleri, gereken paketler, doğrulama yolu, belirsizlik bayrağı); doğrulanamazsa kontrollü hata
+- [x] Plan aşaması: `plan` profiliyle yapılandırılmış JSON (değişecek dosyalar, sabit ID'li kabul kriterleri, gereken paketler, doğrulama yolu, belirsizlik bayrağı); doğrulanamazsa kontrollü hata
 - [ ] Test yazarı aşaması: kodlayıcıdan ayrı oturum, kodu görmez; testler kodlamadan önce dondurulur, OTA'ya girmez
 - [ ] Kriter ↔ test eşleştirmesi ve kriter başına `passed/failed/not_run` raporu; zorunlu kontrol geçmezse yayın yok
 - [ ] `awaiting_user` durumu (DB şeması + mobil takip akışı); o zamana kadar belirsiz istek açıklayıcı sonuçla durur
@@ -173,3 +173,18 @@ yapılan değerlendirmenin ve önerilen yönün kaydıdır).
   Ertelendi (gerekçeyle): `configHash`'in manifeste bağlanması (saklanan `validation.json`'u şimdilik hiçbir kod
   okumuyor; manifest şeması değişimi mevcut snapshot'larla uyumu etkiler, config'i tüketen bir taraf gelince karar
   verilir); gerçek model sürümü kaydı (`edit` imzasına SDK `init` modelini döndürmek gerekir, eval aşamasında ele alınır).
+- 2026-11-08: Plan aşaması kodu tamamlandı (dal `feat/agent-plan-stage`, PR 4 dalından açıldı; PR 3 ve PR 4 henüz main'de
+  değil, merge sırası 3 → 4 → bu PR), Opus review sonrası düzeltildi. `src/plan.ts`: katı JSON şeması v1 (dosyalar
+  create/modify ve ebeveyn dosyalarıyla tutarlı, sıralı AC1..ACn kriterleri, paketler, sabit doğrulama yolu, belirsizlik
+  bayrağı) ve `parsePlan` (32 KB sınırı, en fazla bir kod çiti, bilinmeyen anahtar yok). `AgentTask.plan` ayrı bir
+  salt okunur oturum (`PLAN_PROFILE`, Sonnet, tek oturum); `runClaude` artık son metni döndürür, `edit` imzası aynı.
+  Geçersiz plan → `PlanValidationError` (`agent_plan_invalid`, hata sınıfı `plan`, yeniden denenmez, kodlama başlamaz);
+  belirsiz plan veya paket isteyen plan → `agent_plan_uncertain`; bayrak açık ama oturum yoksa `agent_plan_unavailable`.
+  Plan oturumunun geçici hataları run'ın ortak geçici bekleme bütçesini kullanır ve `attempts`'e `plan_transient_retry`
+  olarak yazılır. Bayrak `RunConfig.stages.plan`; açıkken config'e `plan` bloğu girer ve `configHash`'e dahildir,
+  kapalıyken hash ve `recordedValidation` biçimi birebir aynıdır (sabit hash ve anahtar sırası testleri). Plan
+  kodlayıcıya verilmez; kayda ve trace'e yalnız sayılar girer (`plan: {schemaVersion, files, criteria}`).
+  Trace izin listesine `criteria` (sayı), `reason` (kelime) ve üç hata kodu eklendi. Bayrak `MORPH_AGENT_PLAN_STAGE=1`.
+  Bilinen sınırlar: `consumer.ts` her hatayı `agent_pipeline_failed`'e indirdiği için kullanıcı belirsizlik nedenini
+  görmez (`awaiting_user` işine kadar); plan sırasında mobil ilerleme kodu gitmiyor (`append_request_event` kod
+  kısıtı doğrulanmadı); `consumer.test.ts` plan/stages geçişini kapsamıyor; plan profilindeki 8 tur / 120 sn hâlâ tahmin.
