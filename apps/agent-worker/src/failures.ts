@@ -1,8 +1,10 @@
+import { PlanUncertainError, PlanValidationError } from "./plan.ts";
+
 /** How an agent edit session failed. Classified once, here, instead of by callers matching strings. */
 export type AgentEditErrorKind = "authentication" | "rate_limit" | "timeout" | "execution";
 
 /** Failure classes the workflow can reason about. */
-export type FailureKind = "policy" | "compile" | "transient" | "fatal";
+export type FailureKind = "policy" | "compile" | "transient" | "plan" | "fatal";
 
 export class AgentEditError extends Error {
   readonly kind: AgentEditErrorKind;
@@ -55,6 +57,10 @@ export function classifyAgentDetail(detail: string): Exclude<AgentEditErrorKind,
 
 /** Maps an error thrown by the edit step to a failure class. Unknown errors are fatal. */
 export function failureKindOf(error: unknown): FailureKind {
+  if (error instanceof PlanValidationError || error instanceof PlanUncertainError) {
+    return "plan";
+  }
+
   if (error instanceof AgentEditError) {
     return error.kind === "rate_limit" || error.kind === "timeout" ? "transient" : "fatal";
   }

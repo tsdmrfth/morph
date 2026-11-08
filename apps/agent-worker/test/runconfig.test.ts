@@ -96,3 +96,23 @@ test("the flag-off run config hash is pinned", () => {
     "configHash",
   ]);
 });
+
+test("the plan block exists only when the plan stage is on, and covers the plan profile", () => {
+  const off = createRunConfig(input);
+  assert.equal("plan" in off, false);
+
+  const on = createRunConfig({ ...input, stages: { plan: true } });
+  assert.deepEqual(on.stages, { plan: true, testWriter: false });
+  assert.equal(on.plan?.profile, "plan");
+  assert.deepEqual(on.plan?.tools, ["list_dir", "read_file"]);
+  assert.equal(on.plan?.model, MODELS.initial);
+
+  assert.equal(
+    on.plan?.promptHash,
+    createRunConfig({ ...input, profile: PLAN_PROFILE }).promptHash,
+  );
+
+  assert.equal(on.profile, "code");
+  assert.notEqual(on.configHash, off.configHash);
+  assert.throws(() => ((on.plan as { maxTurns: number }).maxTurns = 1), TypeError);
+});

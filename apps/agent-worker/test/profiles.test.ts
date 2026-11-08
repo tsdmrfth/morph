@@ -212,3 +212,17 @@ test("the profile timeout is a ceiling: a larger caller value cannot extend it",
 test("a caller may shorten the profile timeout", async () => {
   assert.ok((await timeoutAfter(60_000, 30)) < 2_000);
 });
+
+test("a successful session hands back the final result text", async () => {
+  const text = await withWorkspace((ws) =>
+    runClaude(ws, auth, "sonnet", "{}", undefined, {
+      profile: PLAN_PROFILE,
+      query: fakeQuery([
+        { type: "system", subtype: "init", tools: [LIST, READ] },
+        { ...success, result: '{"schemaVersion":1}' },
+      ]),
+    }),
+  );
+
+  assert.equal(text, '{"schemaVersion":1}');
+});

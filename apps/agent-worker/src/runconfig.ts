@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { MIN_SESSION_MS, MAX_TRANSIENT_RETRIES, TRANSIENT_WAITS_MS } from "./budget.ts";
-import type { StageProfile } from "./profiles.ts";
+import { PLAN_PROFILE, type StageProfile } from "./profiles.ts";
 import { MODELS } from "./routing.ts";
 
 /** Stages that may run. Later stages ship dark: a flag flips here, never mid-run. */
@@ -34,6 +34,15 @@ export interface RunConfig {
   models: { initial: string; escalated: string };
   /** What the session may do: turn limit and tool list (order kept). */
   session: { maxTurns: number; tools: readonly string[] };
+  /** Present only when the plan stage is on, so a flag-off config (and its hash) is unchanged. */
+  plan?: {
+    profile: string;
+    promptHash: string;
+    model: string;
+    maxTurns: number;
+    tools: readonly string[];
+    timeoutMs: number;
+  };
   /** sha256 of the canonical JSON of every field above. */
   configHash: string;
 }
@@ -86,6 +95,18 @@ export function createRunConfig(input: RunConfigInput): Readonly<RunConfig> {
     },
     models: { initial: MODELS.initial, escalated: MODELS.escalated },
     session: { maxTurns: input.profile.maxTurns, tools: [...input.profile.tools] },
+    ...(input.stages?.plan
+      ? {
+          plan: {
+            profile: PLAN_PROFILE.name,
+            promptHash: sha256(PLAN_PROFILE.systemPrompt),
+            model: MODELS.initial,
+            maxTurns: PLAN_PROFILE.maxTurns,
+            tools: [...PLAN_PROFILE.tools],
+            timeoutMs: PLAN_PROFILE.timeoutMs,
+          },
+        }
+      : {}),
   };
 
   // Keys are inserted in a fixed order above, so this JSON is canonical for hashing.

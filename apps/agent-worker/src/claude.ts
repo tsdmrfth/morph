@@ -163,7 +163,7 @@ export async function runClaude(
   prompt: string,
   report?: (code: string) => Promise<void>,
   run: ClaudeRunOptions = {},
-) {
+): Promise<string> {
   return traceSpan("sdk_session", { model }, () =>
     runClaudeSession(workspace, auth, model, prompt, report, run),
   );
@@ -176,7 +176,7 @@ async function runClaudeSession(
   prompt: string,
   report: ((code: string) => Promise<void>) | undefined,
   run: ClaudeRunOptions,
-) {
+): Promise<string> {
   const profile = run.profile ?? CODE_PROFILE;
   const allowed = profileToolNames(profile);
   const abortController = new AbortController();
@@ -189,6 +189,7 @@ async function runClaudeSession(
 
   let stream: ReturnType<typeof query> | undefined;
   let success = false;
+  let finalText = "";
 
   try {
     stream = (run.query ?? query)({
@@ -218,6 +219,10 @@ async function runClaudeSession(
 
         success = message.subtype === "success" && !message.is_error;
 
+        if (success && message.subtype === "success") {
+          finalText = message.result;
+        }
+
         if (!success) {
           const detail = message.subtype === "success" ? message.result : message.errors.join(" ");
 
@@ -236,6 +241,8 @@ async function runClaudeSession(
     if (!success) {
       throw new Error("agent_result_missing");
     }
+
+    return finalText;
   } catch (error) {
     if (abortController.signal.aborted && !(error instanceof AgentEditError)) {
       throw new AgentEditError("timeout", "agent_timeout_failed", { cause: error });
