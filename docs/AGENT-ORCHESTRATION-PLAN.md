@@ -235,3 +235,11 @@ yapılan değerlendirmenin ve önerilen yönün kaydıdır).
   korunur, bu yüzden devralınmış bir worker yalnız kendi rastgele kimlikli, hiçbir yere bağlı olmayan bir snapshot
   bırakabilir (çöp toplama konusu); yayın veya durum değişikliği yapamaz. Hâlâ açık: `append_request_event` fence'siz,
   `GET /requests/:id` tembel süre dolumu çalıştırmaz, requeue `request_queued`/`request_running` olaylarını tekrar eder.
+- 2026-11-09: Bekleyen (`awaiting_user`) istek artık tek kanalı tutmaz (`20261109090000_awaiting_user_frees_channel.sql`,
+  geri alma betiği `supabase/rollbacks/`). `awaiting_user` meşgullük kontrollerinden ve `agent_requests_one_open`
+  indeksinden çıktı; başka istek ve build alınabilir. Cevap verilirken kanal boş olmalı (`pipeline_busy`, soru açık kalır,
+  backend 409, uygulama "daha sonra dene" der) ve yayınlanmış head değişmemiş olmalı (değiştiyse istek
+  `clarification_base_changed` koduyla biter, iş açılmaz). Geçici Postgres'te migration, geri alma, yeniden uygulama ve
+  `agent_stages.sql` senaryosu (yeni I/J bölümleri dahil) geçti. Çoklu kullanıcı için yayın modeli (kanal/branch
+  kullanıcı başına) ayrı bir tasarım işi olarak açık; veri katmanı zaten `user_id` ile ayrık.
+
