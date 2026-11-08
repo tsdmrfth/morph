@@ -66,17 +66,21 @@ test("real PostgreSQL: migration, pinning, concurrent intake/claims, parent guar
     }
 
     // Dedicated throwaway container only. Never point at a hosted database.
-    sql(`create role anon; create role authenticated; create role service_role;
+    sql(`create role anon; create role authenticated; create role service_role bypassrls;
       create schema auth; create table auth.users(id uuid primary key);
-      create function auth.uid() returns uuid language sql as $$select null::uuid$$;`);
+      create function auth.uid() returns uuid language sql as $$select null::uuid$$;
+      create schema storage; create table storage.buckets(id text primary key, name text, public boolean);`);
 
     for (const file of [
       "20260910090006_init.sql",
       "20260910090007_rls.sql",
+      "20261031180000_storage_and_grants.sql",
       "20261101090000_build_worker.sql",
       "20261101093000_publication_plan.sql",
       "20261101120000_agent_intake.sql",
       "20261102010000_request_publish_events.sql",
+      "20261107090000_pipeline_recovery.sql",
+      "20261108090000_agent_stages.sql",
     ]) {
       sql(await readFile(new URL(`../../../supabase/migrations/${file}`, import.meta.url), "utf8"));
     }
@@ -166,7 +170,7 @@ test("real PostgreSQL: migration, pinning, concurrent intake/claims, parent guar
 
     assert.equal(
       sql(
-        "select has_function_privilege('authenticated', 'public.enqueue_agent_request(uuid,uuid,text,text,text,boolean)', 'execute')",
+        "select has_function_privilege('authenticated', 'public.enqueue_agent_request(uuid,uuid,text,text,text,boolean,boolean)', 'execute')",
       ),
       "f",
     );
@@ -186,7 +190,7 @@ test("real PostgreSQL: migration, pinning, concurrent intake/claims, parent guar
     const buildJob = sql("select id from public.claim_build_job('publisher-worker')");
 
     sql(
-      `select public.begin_build_publication('${buildJob}','publisher-worker','{"branch":"production"}')`,
+      `select public.begin_build_publication('${buildJob}','publisher-worker','{"branch":"production","nativeManifestHash":"${"f".repeat(64)}"}')`,
     );
 
     sql(`select public.finish_build_job('${buildJob}','publisher-worker',null,'transport_failed')`);
@@ -212,6 +216,12 @@ test("real PostgreSQL: migration, pinning, concurrent intake/claims, parent guar
     );
 
     assert.equal(sql("select count(*) > 0 from public.request_events"), "t");
+
+    // The stage migration's own scenario: pause, answer, expiry, cancel, requeue and fencing, run as
+    // service_role (the role the workers use) so a missing table grant fails here and not in production.
+    sql(
+      await readFile(new URL("../../../supabase/tests/agent_stages.sql", import.meta.url), "utf8"),
+    );
   } finally {
     execFileSync("docker", ["rm", "--force", container], { stdio: "pipe" });
   }
