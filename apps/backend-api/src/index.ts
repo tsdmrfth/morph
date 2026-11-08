@@ -4,10 +4,17 @@ import { assert, result, uuid, type Client } from "../../build-worker/src/common
 export interface IntakeOptions {
   client: Client;
   allowPublish?: boolean;
+  /** Clarifying questions pause a request until the user answers. Off until the app can show them. */
+  allowClarify?: boolean;
   head(platform: string, runtime: string): Promise<{ group: string; branch: string }>;
 }
 
-export function backendHandler({ client, head, allowPublish = false }: IntakeOptions) {
+export function backendHandler({
+  client,
+  head,
+  allowPublish = false,
+  allowClarify = false,
+}: IntakeOptions) {
   return async (request: Request): Promise<Response> => {
     const reply = (data: unknown, status = 200) =>
       Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
@@ -81,6 +88,7 @@ export function backendHandler({ client, head, allowPublish = false }: IntakeOpt
                 "updateId",
                 "embedded",
                 "publish",
+                "clarify",
               ].includes(key),
             ) &&
             [body.updateGroupId, body.updateId, body.embedded].filter((v) => v !== undefined)
@@ -89,6 +97,7 @@ export function backendHandler({ client, head, allowPublish = false }: IntakeOpt
             (body.updateId === undefined || typeof body.updateId === "string") &&
             (body.embedded === undefined || body.embedded === true) &&
             (body.publish === undefined || typeof body.publish === "boolean") &&
+            (body.clarify === undefined || typeof body.clarify === "boolean") &&
             typeof body.request === "string" &&
             body.request.trim() &&
             body.request.length <= 4000 &&
@@ -104,6 +113,10 @@ export function backendHandler({ client, head, allowPublish = false }: IntakeOpt
 
         if (body.publish && !allowPublish) {
           return reply({ error: "publishing_disabled" }, 403);
+        }
+
+        if (body.clarify && !allowClarify) {
+          return reply({ error: "clarification_disabled" }, 403);
         }
 
         const current = await head(body.platform as string, body.runtimeVersion);
@@ -140,6 +153,7 @@ export function backendHandler({ client, head, allowPublish = false }: IntakeOpt
           p_platform: body.platform as string,
           p_request: body.request,
           ...(body.publish ? { p_publish: true } : {}),
+          ...(body.clarify ? { p_clarify: true } : {}),
         });
 
         if (enqueue.error) {
@@ -150,7 +164,12 @@ export function backendHandler({ client, head, allowPublish = false }: IntakeOpt
                 .from("agent_requests")
                 .select("id")
                 .eq("user_id", userId)
-                .in("status", ["queued", "running", "publishing", "reconcile_required"])
+                .in(
+                  "status",
+                  body.clarify
+                    ? ["queued", "running", "awaiting_user", "publishing", "reconcile_required"]
+                    : ["queued", "running", "publishing", "reconcile_required"],
+                )
                 .maybeSingle(),
             );
 
@@ -194,7 +213,70 @@ export function backendHandler({ client, head, allowPublish = false }: IntakeOpt
             .maybeSingle(),
         );
 
-        return row ? reply(row) : reply({ error: "not_found" }, 404);
+        if (!row) {
+          return reply({ error: "not_found" }, 404);
+        }
+
+        // A paused request also tells the app what is unclear (fixed words) and until when it can be answered.
+        if (row.status === "awaiting_user") {
+          const asked = result(
+            await client
+              .from("request_clarifications")
+              .select("reasons,awaiting_until")
+              .eq("request_id", id)
+              .eq("user_id", userId)
+              .maybeSingle(),
+          );
+
+          return reply({ ...row, clarification: asked });
+        }
+
+        return reply(row);
+      }
+
+      if (request.method === "POST" && /^\/requests\/[a-f0-9-]+\/(answer|cancel)$/i.test(path)) {
+        const [, , rawId, action] = path.split("/");
+        const id = uuid(rawId!);
+
+        if (!allowClarify) {
+          return reply({ error: "clarification_disabled" }, 403);
+        }
+
+        const call =
+          action === "answer"
+            ? await (async () => {
+                const raw = await request.text();
+                assert(Buffer.byteLength(raw) <= 4000, "invalid_request");
+                const body = JSON.parse(raw) as Record<string, unknown>;
+
+                assert(
+                  body &&
+                    typeof body === "object" &&
+                    !Array.isArray(body) &&
+                    Object.keys(body).join() === "answer" &&
+                    typeof body.answer === "string" &&
+                    body.answer.trim() &&
+                    body.answer.length <= 1000,
+                  "invalid_request",
+                );
+
+                return client.rpc("answer_agent_request", {
+                  p_request_id: id,
+                  p_user_id: userId,
+                  p_answer: body.answer,
+                });
+              })()
+            : await client.rpc("cancel_agent_request", { p_request_id: id, p_user_id: userId });
+
+        if (call.error) {
+          if (/clarification_unavailable|invalid_answer/.test(call.error.message ?? "")) {
+            return reply({ error: "clarification_unavailable" }, 409);
+          }
+
+          throw new Error("pipeline_unavailable");
+        }
+
+        return reply({ requestId: id }, 202);
       }
 
       return reply({ error: "not_found" }, 404);

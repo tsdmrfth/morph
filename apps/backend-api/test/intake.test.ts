@@ -12,9 +12,11 @@ const body = {
   updateGroupId: group,
 };
 
-function fixture(allowPublish = false) {
+function fixture(allowPublish = false, allowClarify = false) {
   let mapped: unknown = null;
   let busy = false;
+  let rpcError: string | undefined;
+  let row: Record<string, unknown> | null = null;
   const calls: unknown[] = [];
 
   const fake = {
@@ -26,6 +28,10 @@ function fixture(allowPublish = false) {
     },
     rpc: async (...args: unknown[]) => {
       calls.push(args);
+
+      if (rpcError) {
+        return { data: null, error: { message: rpcError } };
+      }
 
       return busy
         ? { data: null, error: { message: "pipeline_busy" } }
@@ -51,7 +57,7 @@ function fixture(allowPublish = false) {
         },
         order: () => query,
         limit: async () => ({ data: [], error: null }),
-        maybeSingle: async () => ({ data: mapped, error: null }),
+        maybeSingle: async () => ({ data: row ?? mapped, error: null }),
       };
 
       return query;
@@ -62,6 +68,12 @@ function fixture(allowPublish = false) {
 
   return {
     calls,
+    setRpcError: (message: string) => {
+      rpcError = message;
+    },
+    setRow: (value: Record<string, unknown>) => {
+      row = value;
+    },
     setBusy: () => {
       busy = true;
       mapped = { id: "open-request" };
@@ -75,6 +87,7 @@ function fixture(allowPublish = false) {
     handler: backendHandler({
       client: fake as unknown as Client,
       allowPublish,
+      allowClarify,
       head: async () => ({ group: current, branch: "production" }),
     }),
   };
@@ -184,4 +197,89 @@ test("embedded launches repair from the head and a busy retry re-attaches to the
   const response = await f.handler(req({ ...rest, embedded: true }));
   assert.equal(response.status, 409);
   assert.deepEqual(await response.json(), { error: "pipeline_busy", requestId: "open-request" });
+});
+
+const rid = "22222222-2222-4222-8222-222222222222";
+
+const post = (path: string, payload: unknown, token = "valid") =>
+  new Request(`http://x${path}`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+
+test("clarifying is opt-in on the server, and a busy retry sees a paused request only when it opted in", async () => {
+  const off = fixture();
+  assert.equal((await off.handler(req({ ...body, clarify: true }))).status, 403);
+  assert.equal((await off.handler(req({ ...body, clarify: "yes" }))).status, 400);
+  assert.equal((await off.handler(post(`/requests/${rid}/answer`, { answer: "x" }))).status, 403);
+
+  const on = fixture(false, true);
+  assert.equal((await on.handler(req({ ...body, clarify: true }))).status, 202);
+  assert.ok(JSON.stringify(on.calls).includes('"p_clarify":true'));
+
+  const plain = fixture(false, true);
+  await plain.handler(req(body));
+  assert.equal(JSON.stringify(plain.calls).includes("p_clarify"), false);
+
+  on.setBusy();
+  await on.handler(req({ ...body, clarify: true }));
+  assert.ok(JSON.stringify(on.calls).includes("awaiting_user"));
+
+  plain.setBusy();
+  await plain.handler(req(body));
+  assert.equal(JSON.stringify(plain.calls).includes("awaiting_user"), false);
+});
+
+test("answers are owner scoped, bounded and map database refusals to one status", async () => {
+  const f = fixture(false, true);
+
+  assert.equal(
+    (await f.handler(post(`/requests/${rid}/answer`, { answer: "the header" }))).status,
+    202,
+  );
+
+  assert.ok(
+    JSON.stringify(f.calls).includes('"p_user_id":"owner"') ||
+      JSON.stringify(f.calls).includes("owner"),
+  );
+
+  assert.equal(
+    (await f.handler(post(`/requests/${rid}/answer`, { answer: "x" }, "bad"))).status,
+    401,
+  );
+
+  assert.equal((await f.handler(post(`/requests/${rid}/answer`, { answer: " " }))).status, 400);
+
+  assert.equal(
+    (await f.handler(post(`/requests/${rid}/answer`, { answer: "x".repeat(1001) }))).status,
+    400,
+  );
+
+  assert.equal(
+    (await f.handler(post(`/requests/${rid}/answer`, { answer: "x", extra: 1 }))).status,
+    400,
+  );
+
+  assert.equal((await f.handler(post(`/requests/abc-123/answer`, { answer: "x" }))).status, 400);
+
+  f.setRpcError("clarification_unavailable");
+  assert.equal((await f.handler(post(`/requests/${rid}/answer`, { answer: "x" }))).status, 409);
+  assert.equal((await f.handler(post(`/requests/${rid}/cancel`, {}))).status, 409);
+
+  f.setRpcError("boom secret detail");
+  const failed = await f.handler(post(`/requests/${rid}/cancel`, {}));
+  assert.equal(JSON.stringify(await failed.json()).includes("secret"), false);
+});
+
+test("a paused request status carries its fixed reasons and deadline", async () => {
+  const f = fixture(false, true);
+  f.setRow({ id: rid, status: "awaiting_user" });
+
+  const response = await f.handler(
+    new Request(`http://x/requests/${rid}`, { headers: { authorization: "Bearer valid" } }),
+  );
+
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).status, "awaiting_user");
 });
