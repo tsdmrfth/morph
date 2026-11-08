@@ -54,6 +54,9 @@ const knownErrors = new Set([
   "agent_pipeline_failed",
   "agent_completion_uncertain",
   "agent_repair_exhausted",
+  "agent_plan_invalid",
+  "agent_plan_uncertain",
+  "agent_plan_unavailable",
   "agent_budget_exhausted",
   "agent_result_missing",
   "unexpected_agent_tool",
@@ -182,6 +185,7 @@ const numbers = new Set([
   "retry",
   "waitMs",
   "totalMs",
+  "criteria",
 ]);
 
 const words = new Set([
@@ -198,6 +202,7 @@ const words = new Set([
   "failure",
   "profile",
   "promptVersion",
+  "reason",
 ]);
 
 function metadata(fields: Fields): Fields {

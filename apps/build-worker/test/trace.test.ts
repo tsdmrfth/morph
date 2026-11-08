@@ -153,3 +153,52 @@ test("run config fields keep only hashes, plain names and numbers", () => {
     assert.equal(key in records[1]!, false, key);
   }
 });
+
+test("plan events keep only counts and fixed words, never plan text or paths", () => {
+  const records: Record<string, unknown>[] = [];
+
+  withTrace(
+    {},
+    () => {
+      trace("agent_plan_invalid", {
+        outcome: "invalid",
+        reason: "schema",
+        failure: "plan",
+        criteria: 3,
+        files: 2,
+      });
+
+      trace("agent_plan_completed", {
+        reason: "Add a login button to the settings screen",
+        criteria: "three",
+        planText: "AC1 add a button",
+        criteriaText: [{ id: "AC1", text: "secret request detail" }],
+        packages: ["left-pad"],
+        paths: ["user-app/src/Secret.tsx"],
+        uncertainReasons: ["the request is unclear"],
+      });
+    },
+    (record) => records.push(record),
+  );
+
+  assert.equal(records[0]!.reason, "schema");
+  assert.equal(records[0]!.criteria, 3);
+  assert.equal(records[0]!.files, 2);
+  assert.equal(records[0]!.failure, "plan");
+
+  for (const key of [
+    "reason",
+    "criteria",
+    "planText",
+    "criteriaText",
+    "packages",
+    "paths",
+    "uncertainReasons",
+  ]) {
+    assert.equal(key in records[1]!, false, key);
+  }
+
+  assert.deepEqual(safeErrorChain(new Error("agent_plan_invalid")), ["agent_plan_invalid"]);
+  assert.deepEqual(safeErrorChain(new Error("agent_plan_uncertain")), ["agent_plan_uncertain"]);
+  assert.deepEqual(safeErrorChain(new Error("Add a login button")), ["unclassified_error"]);
+});
