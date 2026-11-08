@@ -75,12 +75,19 @@ yapılan değerlendirmenin ve önerilen yönün kaydıdır).
 
 #### Sonrası
 - [x] Plan aşaması: `plan` profiliyle yapılandırılmış JSON (değişecek dosyalar, sabit ID'li kabul kriterleri, gereken paketler, doğrulama yolu, belirsizlik bayrağı); doğrulanamazsa kontrollü hata
-- [ ] Test yazarı aşaması: kodlayıcıdan ayrı oturum, kodu görmez; testler kodlamadan önce dondurulur, OTA'ya girmez
-- [ ] Kriter ↔ test eşleştirmesi ve kriter başına `passed/failed/not_run` raporu; zorunlu kontrol geçmezse yayın yok
-- [ ] `awaiting_user` durumu (DB şeması + mobil takip akışı); o zamana kadar belirsiz istek açıklayıcı sonuçla durur
-- [ ] Kalıcı aşama durumu (`agent_requests` sütunu veya tablo) ve yeniden claim sonrası devam
-- [ ] Aşama geçiş olayları: iç log + mobil istek durumu (teknik araç adı yok)
-- [ ] Hata sınıfı: plan hatası → yalnız plan aşaması yeniden çalışır
+- [x] Test yazarı aşaması: kodlayıcıdan ayrı oturum, kodu görmez; testler kodlamadan önce dondurulur, OTA'ya girmez (araçsız `TEST_PROFILE`, katı `parseTests`, dondurulmuş set çalışma alanına ve mühürlü dosyalara girmez)
+- [ ] Kriter ↔ test eşleştirmesi ve kriter başına `passed/failed/not_run` raporu; zorunlu kontrol geçmezse yayın yok (eşleştirme dosya yolundan, rapor ve yayın kapısı hazır; **gerçek koşu yok**: `runTests` arayüzü bağlanmadıkça her kriter `not_run`, bayrak açıkken yayın hep reddedilir. Kalan: runner'da `test` fazı, aşağıya bakın)
+- [x] `awaiting_user` durumu: DB şeması (`20261108090000_agent_stages.sql`), `park/answer/cancel` RPC'leri, backend `POST /requests/:id/answer|cancel`, istemci opt-in'i (`clarify`) ve sunucu bayrağı. Belirsiz plan fixed neden kodlarıyla durur; opt-in yoksa `agent_plan_uncertain` ile biter. **Mobil UI yok** (aşağıya bakın)
+- [x] Kalıcı aşama durumu (ayrı `agent_request_stages` tablosu, istemciye kapalı) ve yeniden claim sonrası devam (lease dolunca yalnız aşama satırı olan istek en çok 2 kez yeniden kuyruğa girer; kayıt `configHash`'e bağlı)
+- [x] Aşama geçiş olayları: iç log (`agent_stage_resumed`, plan/test olayları) + mobil istek durumu (`stage_plan`, `stage_tests`, `stage_code`, `stage_checks`, `plan_retry`; yalnız bir aşama bayrağı açıkken yayılır). Plan oturumu artık `tool_*` ilerleme kodlarını gönderir
+- [x] Hata sınıfı: plan hatası → yalnız plan aşaması yeniden çalışır (en çok 1 kez, yalnız sabit neden kelimesiyle, onarım hakkı harcamaz; belirsiz/bağımlılık planı yeniden denenmez)
+
+#### Sonrası: bu işten kalanlar
+- [ ] Runner'da `test` fazı: `execute.mjs`'e `install`/`export` sonrası ayrı container'da, ağsız, güvenilir jest config'iyle (`--config --rootDir --ci --runInBand --json --outputFile`, cache hacimde, `--testTimeout`), yeni `/tests` mount'u (`containerArgs` yalnız `/input` ve `/snapshot` kabul ediyor). Jest/jest-expo/react-test-renderer yalnız `apps/shell` devDependency; `core/user-app`'e `@testing-library/react-native` eklemek `dependency_lock_hash`'i bozar, bu yüzden testler yalnız `react-test-renderer` ve `../src/App` kullanır. Test sonucu güvenlik sınırı değil kalite kapısı (test süreci raporlayıcıyla aynı süreçte). Başarısız/yüklenemeyen/atlanan test = test yazarı hatası → `not_run`, onarım hakkı harcamaz
+- [ ] Mobil UI: `RequestPanel.tsx` `succeeded/failed/reconcile_required` dışındaki her durumu "sürüyor" sayar; `awaiting_user` için soru gösterimi, cevap ve iptal akışı ve istemci `clarify` opt-in'i eklenmeden `MORPH_ALLOW_CLARIFY` açılmamalı
+- [ ] Serbest metin netleştirme sorusu (temizlenmiş planlayıcı cümlesi): şimdilik yalnız sabit neden kodları (`ambiguous_target`, `missing_detail`, `out_of_scope`); metin, UI geldiğinde ayrı bayrakla düşünülür (enjeksiyon/kimlik avı yüzeyi)
+- [ ] Zombi worker: `append_request_event` iş sahipliğini denetlemiyor; lease kaybında `AbortSignal` ile çalışma durur, aşama yazımları `save_agent_stage` ile korunur ama olay yazımı değil
+- [ ] Kriter bazlı test kırılganlığı eval'de ölçülmeli (kaynak görmeden yazılan testler yanlış başarısızlık üretebilir); `testID` sözleşmesi ve `testable` işareti bunu azaltmak için var
 
 ### 2. Runtime uyumluluk manifesti ve capability pack
 - [ ] Build'in sürümlü manifest üretmesi (`baseShellCommit`, `runtimeVersion`, `dependencyLockHash`, platform, tam sürümler, native modüller, build izinleri, izinli import yolları); hash'in build/snapshot kaydına bağlanması
@@ -188,3 +195,32 @@ yapılan değerlendirmenin ve önerilen yönün kaydıdır).
   Bilinen sınırlar: `consumer.ts` her hatayı `agent_pipeline_failed`'e indirdiği için kullanıcı belirsizlik nedenini
   görmez (`awaiting_user` işine kadar); plan sırasında mobil ilerleme kodu gitmiyor (`append_request_event` kod
   kısıtı doğrulanmadı); `consumer.test.ts` plan/stages geçişini kapsamıyor; plan profilindeki 8 tur / 120 sn hâlâ tahmin.
+- 2026-11-08: Kalan "Sonrası" maddeleri (dal `feat/agent-stages-rest`, `feat/agent-plan-stage`'den açıldı; PR 3, 4 ve 5 henüz main'de değil)
+  Opus tasarım review'undan sonra yapıldı; review kapsamı değiştirdi. Plan şeması v2: kriter başına `testable`, belirsizlik
+  nedenleri sabit kelimeler (`ambiguous_target|missing_detail|out_of_scope`), bağımlılık isteyen plan ayrı hata
+  (`agent_plan_needs_dependency`, kullanıcı cevaplayamaz). Test yazarı: araçsız, yalnız istek + plan dosya yolları +
+  testable kriterler görür; çıktı katı doğrulanır (12 dosya, 8 KB, toplam 64 KB, yol `tests/ACn-ad.test.tsx`, import ve
+  çağrı politikası), `FrozenTests` sha256 ile dondurulur, çalışma alanına/mühürlü dosyalara girmez, kodlayıcıya
+  yalnız testID listesi ve kriter metni gider. Kayda ve trace'e sayı, hash ve kelime girer. Bayrak
+  `MORPH_AGENT_TEST_WRITER=1` (plan bayrağı olmadan çalışmaz, kapalı kapanır). Plan/test geçersizse bir kez yeniden istenir
+  (`budget` değil `plan`/`testWriter` bloğunda `maxRetries`, flag-off hash'i değişmez). Migration `20261108090000`:
+  `awaiting_user`, `request_clarifications` (sabit nedenler, süre, kullanıcının cevabı), istemciye kapalı
+  `agent_request_stages` (Opus: `agent_requests`'e sütun eklemek sahibe açardı), fenced `save_agent_stage`,
+  idempotent `park_agent_request`, `answer/cancel_agent_request`, tembel süre dolumu, açık-istek listelerine yeni durum,
+  lease dolunca aşama satırı olan isteğin yeniden kuyruğa alınması. Geri alma: `supabase/rollbacks/`. Senaryo betiği `supabase/tests/agent_stages.sql` (park, cevap, süre dolumu,
+  iptal, yeniden claim, devralınan işin yazımının engellenmesi, istek başka yere taşınmışken kuyruğa alınmama, RLS
+  görünürlüğü) RPC'leri `service_role` ile çalıştırır; geçici Postgres'te tüm migration'lar sırayla, geri alma ve yeniden
+  uygulama ile doğrulandı. Heartbeat artık `job_not_running`'i görüp çalışmayı `AbortSignal` ile durdurur.
+  `consumer.ts` aşama hatalarını sabit kodlara çevirir. Test yazarı açıkken yayın bu oturumda her zaman reddedilir
+  (`agent_criteria_unmet`; koşu başlamadan, çünkü test koşusu henüz yok).
+- 2026-11-08: Kod review (Opus) bulguları düzeltildi: `service_role` tablo yetkileri (eksikken bayrak kapalıyken bile
+  lease dolumu iki claim fonksiyonunu kilitlerdi), cevaplanan işin cevabı ve sabitlenmiş bayrakları okuması (`attempt`
+  1'den başlar), plan prompt'undaki şema sürümü (2), devralınan işin snapshot saklamasından önce lease denetimi, aşama
+  kaydının `configHash` + cevap hash'ine + test hash'ine bağlanması, yeniden kuyruğa alma yalnız istek gerçekten
+  `queued` olduysa, park yeniden denemesi (`result()` hata mesajını gizlediği için ham yanıt okunur), checkpoint
+  hatasının isteği bitirmemesi, test kaynağı politikasının sıkılaştırılması (yorum/`requireActual`/köşeli parantez).
+  Hâlâ açık: `storeChild` veritabanında iş sahipliğiyle korunmuyor (yalnız hemen öncesinde lease denetimi var);
+  `queue.integration.ts` yeni migration'ı `service_role` ile oynatmıyor; `consumer.ts`'in cevap/park/devam akışı
+  MemoryService ile uçtan uca test edilmiyor (birim düzeyinde `park`, hata kodları, heartbeat ve workflow resume
+  testleri var); bekleyen bir istek tek kanalı herkes için bloke eder (TTL 2 saat), `MORPH_ALLOW_CLARIFY` açılmadan
+  önce bilinmeli; `GET /requests/:id` tembel süre dolumunu çalıştırmaz.
