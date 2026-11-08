@@ -39,12 +39,30 @@ const labels: Record<string, string> = {
   repair_compiler: "Adding the finishing touches…",
   runner_validation: "Running final checks…",
   snapshot_stored: "Changes saved",
+  request_awaiting_user: "I have a question",
+  stage_plan: "Planning your changes…",
+  stage_tests: "Preparing checks…",
+  stage_code: "Updating your app…",
+  stage_checks: "Running final checks…",
+  plan_retry: "Planning your changes…",
   request_publishing: "Queued for publishing",
   build_export: "Preparing to publish",
   eas_publish: "Publishing your update…",
   request_succeeded: "Completed",
   request_failed: "Request failed",
   request_reconcile_required: "The publication result needs verification",
+};
+
+// Fixed words from the backend; the app owns the wording. Nothing the model wrote is ever shown here.
+const questions: Record<string, string> = {
+  ambiguous_target: "Which part of your app should change?",
+  missing_detail: "Could you add a little more detail?",
+  out_of_scope: "That is a lot at once. Could you pick one change to start with?",
+};
+
+const failures: Record<string, string> = {
+  request_cancelled: "Request cancelled.",
+  clarification_expired: "The question timed out. You can send your idea again.",
 };
 
 type Event = { id: number; code: string; created_at: string };
@@ -73,6 +91,10 @@ export function RequestPanel({
   const [draft, setDraft] = useState("");
   const [requestId, setRequestId] = useState<string | null>(null);
   const [status, setStatus] = useState("");
+  const [reasons, setReasons] = useState<string[]>([]);
+  const [answer, setAnswer] = useState("");
+  const [errorCode, setErrorCode] = useState("");
+  const clarifyAllowed = useRef(true);
   const [events, setEvents] = useState<Event[]>([]);
   const [message, setMessage] = useState("");
   const [sending, setSending] = useState(false);
@@ -86,6 +108,9 @@ export function RequestPanel({
     setRequestId(null);
     setEvents([]);
     setStatus("");
+    setReasons([]);
+    setAnswer("");
+    setErrorCode("");
     setMessage("");
     setSending(false);
     setConnectionError(false);
@@ -110,6 +135,7 @@ export function RequestPanel({
 
             if (terminal.includes(saved.status)) {
               setStatus(saved.status);
+              setErrorCode(typeof saved.errorCode === "string" ? saved.errorCode : "");
 
               const cached: Event[] = Array.isArray(saved.events)
                 ? saved.events
@@ -147,11 +173,11 @@ export function RequestPanel({
 
     void AsyncStorage.setItem(
       `morph.request.${owner}`,
-      JSON.stringify({ url: url.trim(), requestId, status, events }),
+      JSON.stringify({ url: url.trim(), requestId, status, events, errorCode }),
     ).catch(() => {
       /* the server remains authoritative if local persistence fails */
     });
-  }, [owner, requestId, status, events, url]);
+  }, [owner, requestId, status, events, url, errorCode]);
 
   const call = useCallback(
     async (path: string, body?: unknown, signal?: AbortSignal) => {
@@ -193,6 +219,7 @@ export function RequestPanel({
             data.error === "device_update_required" ? "device_update_required" : "request_failed",
           ),
           {
+            code: typeof data.error === "string" ? data.error : undefined,
             busyRequestId:
               data.error === "pipeline_busy" && typeof data.requestId === "string"
                 ? data.requestId
@@ -237,6 +264,14 @@ export function RequestPanel({
           setStatus(state.status);
         }
 
+        setReasons(
+          state.status === "awaiting_user" && Array.isArray(state.clarification?.reasons)
+            ? state.clarification.reasons.filter((reason: unknown) => typeof reason === "string")
+            : [],
+        );
+
+        setErrorCode(typeof state.error_code === "string" ? state.error_code : "");
+
         if (incoming.length) {
           cursor.current = incoming[incoming.length - 1]!.id;
           setEvents((previous) => [...previous, ...incoming].slice(-1000));
@@ -278,22 +313,38 @@ export function RequestPanel({
       }
 
       // An embedded/emergency launch has no update id; it repairs from the user's channel head.
-      const result = await call("/requests", {
-        request: draft,
-        ...(Updates.updateId ? { updateId: Updates.updateId } : { embedded: true }),
-        runtimeVersion: Updates.runtimeVersion,
-        platform: Platform.OS,
-        publish: true,
-      }).catch((error: unknown) => {
-        // The first attempt may have been accepted while its response was lost.
-        const busy = (error as { busyRequestId?: string }).busyRequestId;
+      const send = (clarify: boolean) =>
+        call("/requests", {
+          request: draft,
+          ...(Updates.updateId ? { updateId: Updates.updateId } : { embedded: true }),
+          runtimeVersion: Updates.runtimeVersion,
+          platform: Platform.OS,
+          publish: true,
+          ...(clarify ? { clarify: true } : {}),
+        });
 
-        if (busy) {
-          return { requestId: busy };
-        }
+      // Ask the backend to pause with a question instead of failing. A backend that does not allow it
+      // answers 403 once; remember that and send plain requests from then on.
+      const result = await send(clarifyAllowed.current)
+        .catch((error: unknown) => {
+          if ((error as { code?: string }).code === "clarification_disabled") {
+            clarifyAllowed.current = false;
 
-        throw error;
-      });
+            return send(false);
+          }
+
+          throw error;
+        })
+        .catch((error: unknown) => {
+          // The first attempt may have been accepted while its response was lost.
+          const busy = (error as { busyRequestId?: string }).busyRequestId;
+
+          if (busy) {
+            return { requestId: busy };
+          }
+
+          throw error;
+        });
 
       if (current !== generation.current) {
         return;
@@ -317,6 +368,68 @@ export function RequestPanel({
               ? "Use a release build to send requests."
               : "Unable to send your request. Check your connection and account in Settings.",
         );
+      }
+    } finally {
+      if (current === generation.current) {
+        setSending(false);
+      }
+    }
+  }
+
+  async function answerQuestion() {
+    if (!requestId || !answer.trim() || sending) {
+      return;
+    }
+
+    Keyboard.dismiss();
+    const current = generation.current;
+    setSending(true);
+    setMessage("");
+
+    try {
+      await call(`/requests/${requestId}/answer`, { answer });
+
+      if (current === generation.current) {
+        setAnswer("");
+        setReasons([]);
+        setStatus("queued");
+      }
+    } catch (error) {
+      if (current === generation.current) {
+        setMessage(
+          (error as { code?: string }).code === "clarification_unavailable"
+            ? "This question is no longer open."
+            : "Unable to send your answer. Check your connection.",
+        );
+      }
+    } finally {
+      if (current === generation.current) {
+        setSending(false);
+      }
+    }
+  }
+
+  async function cancelQuestion() {
+    if (!requestId || sending) {
+      return;
+    }
+
+    const current = generation.current;
+    setSending(true);
+    setMessage("");
+
+    try {
+      await call(`/requests/${requestId}/cancel`, {});
+
+      if (current === generation.current) {
+        setAnswer("");
+        setReasons([]);
+        setErrorCode("request_cancelled");
+        setStatus("failed");
+      }
+    } catch {
+      if (current === generation.current) {
+        setMessage("Unable to cancel. Check your connection.");
       }
     } finally {
       if (current === generation.current) {
@@ -362,8 +475,17 @@ export function RequestPanel({
     }
   }
 
-  const busy = updating || sending || Boolean(requestId && !terminal.includes(status));
-  const disabled = auth.status !== "signedIn" || busy || !draft.trim() || !url.trim();
+  const asking = status === "awaiting_user";
+  const busy = updating || sending || Boolean(requestId && !terminal.includes(status) && !asking);
+
+  const disabled =
+    auth.status !== "signedIn" || busy || !url.trim() || !(asking ? answer.trim() : draft.trim());
+
+  const question =
+    reasons
+      .map((reason) => questions[reason])
+      .filter(Boolean)
+      .join(" ") || "Could you tell me a bit more about what you want?";
 
   const latest = events.at(-1);
 
@@ -374,15 +496,17 @@ export function RequestPanel({
       : requestId
         ? status === "succeeded"
           ? update.message
-          : status === "failed"
-            ? "Unable to complete the changes. You can try again."
-            : status === "reconcile_required"
-              ? "The publication result needs verification."
-              : connectionError
-                ? "Waiting for a connection…"
-                : latest
-                  ? (labels[latest.code] ?? "Your app is taking shape…")
-                  : "Checking request status…"
+          : asking
+            ? question
+            : status === "failed"
+              ? (failures[errorCode] ?? "Unable to complete the changes. You can try again.")
+              : status === "reconcile_required"
+                ? "The publication result needs verification."
+                : connectionError
+                  ? "Waiting for a connection…"
+                  : latest
+                    ? (labels[latest.code] ?? "Your app is taking shape…")
+                    : "Checking request status…"
         : update.message);
 
   return (
@@ -398,6 +522,13 @@ export function RequestPanel({
             (update.pending || update.available)
               ? () => {
                   void applyUpdate();
+                }
+              : undefined
+          }
+          onCancel={
+            asking && !sending
+              ? () => {
+                  void cancelQuestion();
                 }
               : undefined
           }
@@ -417,14 +548,14 @@ export function RequestPanel({
             <MorphMark active={open && !settingsOpen} busy={busy} />
           </Pressable>
           <TextInput
-            accessibilityLabel="App change request"
+            accessibilityLabel={asking ? "Answer to Morph" : "App change request"}
             multiline
-            placeholder="Describe your idea…"
+            placeholder={asking ? "Your answer…" : "Describe your idea…"}
             placeholderTextColor="#abb2bf"
-            value={draft}
+            value={asking ? answer : draft}
             editable={!busy}
-            maxLength={4000}
-            onChangeText={setDraft}
+            maxLength={asking ? 1000 : 4000}
+            onChangeText={asking ? setAnswer : setDraft}
             style={ui.input}
           />
           <Pressable
@@ -435,7 +566,7 @@ export function RequestPanel({
             disabled={disabled}
             style={({ pressed }) => [ui.send, disabled && ui.disabled, pressed && ui.pressed]}
             onPress={() => {
-              void submit();
+              void (asking ? answerQuestion() : submit());
             }}
           >
             {busy ? (

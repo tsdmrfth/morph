@@ -645,3 +645,137 @@ test.each([
     updates.useUpdates.mockImplementation(original);
   }
 });
+
+const askingFetch = (id, state) =>
+  jest.spyOn(globalThis, "fetch").mockImplementation(async (url, options) => {
+    const path = String(url);
+
+    if (options.method === "POST") {
+      return path.endsWith("/requests")
+        ? { ok: true, json: async () => ({ requestId: id }) }
+        : { ok: true, json: async () => ({ requestId: id }) };
+    }
+
+    return {
+      ok: true,
+      json: async () =>
+        path.includes("/events")
+          ? {
+              events: [
+                { id: 1, code: "request_awaiting_user", created_at: "2026-11-09T00:00:00Z" },
+              ],
+            }
+          : state(),
+    };
+  });
+
+async function openPanel(storedStatus) {
+  await AsyncStorage.clear();
+  const id = "55555555-5555-4555-8555-555555555555";
+
+  await AsyncStorage.setItem(
+    "morph.request.fixture-user",
+    JSON.stringify({ url: "https://test.example.invalid", requestId: id, status: storedStatus }),
+  );
+
+  return id;
+}
+
+test("a paused request shows its fixed-word question, takes an answer and can be cancelled", async () => {
+  const id = await openPanel("queued");
+
+  const fetchMock = askingFetch(id, () => ({
+    status: "awaiting_user",
+    clarification: {
+      reasons: ["missing_detail", "not-a-reason"],
+      awaiting_until: "2026-11-09T02:00:00Z",
+    },
+  }));
+
+  let tree;
+
+  await act(async () => {
+    tree = create(
+      <Shell
+        authClient={fakeAuthClient({ access_token: "fixture-token" })}
+        UserApp={() => <Text>fixture</Text>}
+      />,
+    );
+  });
+
+  await act(async () => tree.root.findByProps({ testID: "morph-overlay" }).props.onPress());
+  expect(renderedText(tree)).toContain("Could you add a little more detail?");
+  expect(renderedText(tree)).not.toContain("not-a-reason");
+
+  const input = tree.root.findByProps({ accessibilityLabel: "Answer to Morph" });
+  await act(async () => input.props.onChangeText("The blue button on the home screen"));
+  await act(async () => tree.root.findByProps({ testID: "request-submit" }).props.onPress());
+
+  const posted = fetchMock.mock.calls.find(([url]) => String(url).endsWith("/answer"));
+  expect(posted).toBeTruthy();
+  expect(JSON.parse(posted[1].body)).toEqual({ answer: "The blue button on the home screen" });
+
+  fetchMock.mockClear();
+
+  askingFetch(id, () => ({
+    status: "awaiting_user",
+    clarification: { reasons: ["ambiguous_target"] },
+  }));
+
+  await act(async () => tree.root.findByProps({ testID: "request-cancel" }).props.onPress());
+  const cancelled = fetchMock.mock.calls.find(([url]) => String(url).endsWith("/cancel"));
+  expect(cancelled).toBeTruthy();
+
+  await act(async () => tree.unmount());
+  await AsyncStorage.clear();
+});
+
+test("a backend that does not allow questions gets the plain request instead", async () => {
+  await AsyncStorage.clear();
+  const id = "66666666-6666-4666-8666-666666666666";
+  const bodies = [];
+
+  jest.spyOn(globalThis, "fetch").mockImplementation(async (url, options) => {
+    if (options.method === "POST") {
+      const body = JSON.parse(options.body);
+      bodies.push(body);
+
+      return body.clarify
+        ? { ok: false, json: async () => ({ error: "clarification_disabled" }) }
+        : { ok: true, json: async () => ({ requestId: id }) };
+    }
+
+    return {
+      ok: true,
+      json: async () => (String(url).includes("/events") ? { events: [] } : { status: "queued" }),
+    };
+  });
+
+  const client = fakeAuthClient({ access_token: "fixture-token" });
+  let tree;
+
+  await act(async () => {
+    tree = create(<Shell authClient={client} UserApp={() => <Text>fixture</Text>} />);
+  });
+
+  await act(async () => tree.root.findByProps({ testID: "morph-overlay" }).props.onPress());
+
+  await act(async () =>
+    tree.root.findByProps({ accessibilityLabel: "Collapse Morph" }).props.onLongPress(),
+  );
+
+  await act(async () => {
+    tree.root
+      .findByProps({ accessibilityLabel: "Backend HTTPS address" })
+      .props.onChangeText("https://test.example.invalid");
+
+    tree.root
+      .findByProps({ accessibilityLabel: "App change request" })
+      .props.onChangeText("Sayaç ekle");
+  });
+
+  await act(async () => tree.root.findByProps({ testID: "request-submit" }).props.onPress());
+  expect(bodies.map((body) => Boolean(body.clarify))).toEqual([true, false]);
+  await act(async () => tree.unmount());
+  await AsyncStorage.clear();
+});

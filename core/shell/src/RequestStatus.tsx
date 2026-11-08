@@ -7,12 +7,14 @@ export function RequestStatus({
   maxWidth,
   error,
   onUpdate,
+  onCancel,
   updating = false,
 }: {
   text: string;
   maxWidth: number;
   error: boolean;
   onUpdate?: () => void;
+  onCancel?: () => void;
   updating?: boolean;
 }) {
   const width = useRef(new Animated.Value(0)).current;
@@ -75,6 +77,17 @@ export function RequestStatus({
             <Text style={styles.updateText}>{updating ? "Updating…" : "Update"}</Text>
           </Pressable>
         ) : null}
+        {onCancel ? (
+          <Pressable
+            testID="request-cancel"
+            accessibilityRole="button"
+            accessibilityLabel="Cancel request"
+            onPress={onCancel}
+            style={styles.cancel}
+          >
+            <Text style={styles.cancelText}>Cancel</Text>
+          </Pressable>
+        ) : null}
       </View>
     </View>
   );
@@ -110,6 +123,15 @@ const styles = StyleSheet.create({
     marginLeft: 4,
   },
   updateText: { color: "#282c34", fontSize: 12, fontWeight: "600" },
+  cancel: {
+    minHeight: 36,
+    paddingHorizontal: 12,
+    justifyContent: "center",
+    borderRadius: 9,
+    backgroundColor: "#353b46",
+    marginLeft: 4,
+  },
+  cancelText: { color: "#f5a65b", fontSize: 12, fontWeight: "600" },
   text: { flexShrink: 1, color: "#d7dce5", fontSize: 11, lineHeight: 15 },
   dot: { width: 5, height: 5, borderRadius: 3, backgroundColor: "#f5a65b" },
   errorDot: { backgroundColor: "#efb09e" },
