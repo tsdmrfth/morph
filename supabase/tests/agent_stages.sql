@@ -1,0 +1,138 @@
+-- Scenario test for 20261108090000_agent_stages.sql. Run against a database with every migration applied
+-- (and Supabase's roles/auth stubs), e.g.:  psql -v ON_ERROR_STOP=1 -f supabase/tests/agent_stages.sql
+-- The RPC scenarios run as service_role, the role the workers use, so missing table grants show up here.
+-- Everything is rolled back at the end.
+\set ON_ERROR_STOP on
+begin;
+insert into auth.users(id) values ('00000000-0000-4000-8000-000000000001'),('00000000-0000-4000-8000-000000000002');
+insert into public.app_snapshots(id,user_id,base_shell_commit,runtime_version,source_manifest_hash,dependency_lock_hash,status)
+  values ('10000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000001',repeat('1',40),'r','h','l','valid');
+insert into public.builds(id,user_id,snapshot_id,shell_commit,runtime_version,dependency_lock_hash,status,publication_state,eas_update_group_id,platform,channel)
+  values ('20000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001',repeat('1',40),'r','l','succeeded','published','30000000-0000-4000-8000-000000000001','ios','production');
+
+create function pg_temp.fails(sql text, expect text) returns void language plpgsql as $$
+begin
+  begin execute sql; exception when others then
+    if sqlerrm like '%'||expect||'%' then return; end if;
+    raise exception 'wrong error for [%]: %', sql, sqlerrm;
+  end;
+  raise exception 'expected failure [%] for [%]', expect, sql;
+end $$;
+
+set local role service_role;
+
+do $$
+declare rid uuid; j public.jobs; r public.agent_requests; u1 uuid := '00000000-0000-4000-8000-000000000001'; u2 uuid := '00000000-0000-4000-8000-000000000002';
+ rid2 uuid;
+begin
+  -- A/B: enqueue with clarify, claim, fenced stage write
+  rid := public.enqueue_agent_request(u1,'30000000-0000-4000-8000-000000000001','r','ios','make it blue',false,true);
+  select * into j from public.claim_agent_job('w1');
+  assert j.status='running' and j.locked_by='w1', 'claim';
+  perform pg_temp.fails(format('select public.save_agent_stage(%L,%L,%L,%L,%L)', j.id,'w2','{"plan":true}','h','{"a":1}'),'');
+  perform public.save_agent_stage(j.id,'w1','{"plan":true}','h1','{"a":1}');
+  perform public.save_agent_stage(j.id,'w1','{"plan":true}','h2',null); -- null state keeps the old state
+  assert (select stage_state->>'a' from public.agent_request_stages where request_id=rid)='1','state kept';
+  assert (select config_hash from public.agent_request_stages where request_id=rid)='h2','hash updated';
+  perform pg_temp.fails(format('select public.save_agent_stage(%L,%L,%L,%L,%L)', j.id,'w1','{}','h',(select jsonb_build_object('x',repeat('a',250000)))),'');
+
+  -- C: park
+  perform public.park_agent_request(j.id,'w1',array['missing_detail'],7200);
+  perform public.park_agent_request(j.id,'w1',array['missing_detail'],7200); -- idempotent
+  select * into r from public.agent_requests where id=rid;
+  assert r.status='awaiting_user', 'awaiting';
+  assert (select status from public.jobs where id=j.id)='succeeded', 'job ended';
+  assert exists(select 1 from public.request_events where request_id=rid and code='request_awaiting_user'), 'event';
+  perform pg_temp.fails(format('select public.enqueue_agent_request(%L,%L,%L,%L,%L)',u1,'30000000-0000-4000-8000-000000000001','r','ios','x'),'pipeline_busy');
+  perform pg_temp.fails(format('select public.enqueue_build(%L,%L)','10000000-0000-4000-8000-000000000001','30000000-0000-4000-8000-000000000001'),'pipeline_busy');
+  assert not exists(select 1 from public.claim_agent_job('w1')), 'nothing to claim while paused';
+
+  -- D: answer
+  perform pg_temp.fails(format('select public.answer_agent_request(%L,%L,%L)',rid,u2,'blue'),'clarification_unavailable');
+  perform pg_temp.fails(format('select public.answer_agent_request(%L,%L,%L)',rid,u1,'   '),'invalid_answer');
+  perform public.answer_agent_request(rid,u1,'the header button');
+  perform pg_temp.fails(format('select public.answer_agent_request(%L,%L,%L)',rid,u1,'again'),'clarification_unavailable');
+  assert (select status from public.agent_requests where id=rid)='queued','requeued';
+  select * into j from public.claim_agent_job('w1');
+  assert j.id is not null and (j.payload->>'requestId')::uuid=rid, 'second job';
+  assert j.attempt = 2, 'an answered job reads as a later claim, so the worker loads the pinned flags and the answer';
+  perform pg_temp.fails(format('select public.park_agent_request(%L,%L,%L)',j.id,'w1','{ambiguous_target}'),'clarification_already_asked');
+  assert (select request_text from public.agent_requests where id=rid)='make it blue','text unchanged';
+  perform public.finish_agent_job(j.id,'w1',null,'agent_plan_uncertain');
+  assert (select error_code from public.agent_requests where id=rid)='agent_plan_uncertain','failed with code';
+
+  -- G: not opted in
+  rid2 := public.enqueue_agent_request(u1,'30000000-0000-4000-8000-000000000001','r','ios','plain');
+  select * into j from public.claim_agent_job('w1');
+  perform pg_temp.fails(format('select public.park_agent_request(%L,%L,%L)',j.id,'w1','{out_of_scope}'),'clarification_not_requested');
+  perform pg_temp.fails(format('select public.park_agent_request(%L,%L,%L)',j.id,'w1','{bogus}'),'clarification_not_requested');
+  -- F2: no stage row: lease expiry fails exactly as before
+  update public.jobs set locked_at=now()-interval '2 hours' where id=j.id;
+  perform public.expire_stale_jobs();
+  assert (select status||'/'||error_code from public.agent_requests where id=rid2)='failed/lease_expired','flag-off lease expiry unchanged';
+  assert (select status from public.jobs where id=j.id)='failed','job failed';
+
+  -- F: stage row present: requeue twice, then fail
+  rid2 := public.enqueue_agent_request(u1,'30000000-0000-4000-8000-000000000001','r','ios','staged');
+  for i in 1..3 loop
+    select * into j from public.claim_agent_job('w'||i);
+    assert j.id is not null and j.locked_by='w'||i, 'reclaimed by '||i;
+    if i=1 then perform public.save_agent_stage(j.id,'w1','{"plan":true}','h',null); end if;
+    update public.jobs set locked_at=now()-interval '2 hours' where id=j.id;
+    perform public.expire_stale_jobs();
+    if i<3 then assert (select status from public.agent_requests where id=rid2)='queued','requeued '||i;
+      assert (select status from public.jobs where id=j.id)='queued','job queued '||i;
+      -- zombie of the previous claim is fenced
+      perform pg_temp.fails(format('select public.save_agent_stage(%L,%L,%L,%L,%L)',j.id,'w'||i,'{}','h','{}'),'');
+    end if;
+  end loop;
+  assert (select status||'/'||error_code from public.agent_requests where id=rid2)='failed/lease_expired','gave up after 2 resumes';
+  assert (select resume_count from public.agent_request_stages where request_id=rid2)=2,'count';
+
+  -- requeue must not strand the job when the request is no longer running
+  rid2 := public.enqueue_agent_request(u1,'30000000-0000-4000-8000-000000000001','r','ios','moved away');
+  select * into j from public.claim_agent_job('w1');
+  perform public.save_agent_stage(j.id,'w1','{"plan":true}','h',null);
+  update public.agent_requests set status='failed', error_code='operator' where id=rid2;
+  update public.jobs set locked_at=now()-interval '2 hours' where id=j.id;
+  perform public.expire_stale_jobs();
+  assert (select status from public.jobs where id=j.id)='failed','job not left queued behind a failed request';
+  assert (select resume_count from public.agent_request_stages where request_id=rid2)=0,'no resume counted';
+  assert not exists(select 1 from public.jobs where status='queued'),'channel is not wedged';
+
+  -- E: expiry
+  rid2 := public.enqueue_agent_request(u1,'30000000-0000-4000-8000-000000000001','r','ios','expiring',false,true);
+  select * into j from public.claim_agent_job('w1');
+  perform public.park_agent_request(j.id,'w1','{ambiguous_target,out_of_scope}',60);
+  update public.request_clarifications set awaiting_until=now()-interval '1 second' where request_id=rid2;
+  perform pg_temp.fails(format('select public.answer_agent_request(%L,%L,%L)',rid2,u1,'late'),'clarification_unavailable');
+  assert (select status from public.agent_requests where id=rid2)='awaiting_user','a raising answer rolls back its own expiry';
+  assert not exists(select 1 from public.claim_agent_job('w1')), 'claim path expires without raising';
+  assert (select status||'/'||error_code from public.agent_requests where id=rid2)='failed/clarification_expired','expired by the claim path';
+
+  -- cancel
+  rid2 := public.enqueue_agent_request(u1,'30000000-0000-4000-8000-000000000001','r','ios','cancel me',false,true);
+  select * into j from public.claim_agent_job('w1');
+  perform public.park_agent_request(j.id,'w1','{missing_detail}',600);
+  perform pg_temp.fails(format('select public.cancel_agent_request(%L,%L)',rid2,u2),'clarification_unavailable');
+  perform public.cancel_agent_request(rid2,u1);
+  assert (select error_code from public.agent_requests where id=rid2)='request_cancelled','cancelled';
+  -- the channel is free again
+  perform public.enqueue_agent_request(u1,'30000000-0000-4000-8000-000000000001','r','ios','after');
+end $$;
+
+-- H: client visibility
+create function pg_temp.visible(uid uuid, tbl text) returns bigint language plpgsql as $$
+declare n bigint;
+begin
+  execute 'set local role authenticated'; perform set_config('request.jwt.claim.sub', uid::text, true);
+  execute format('select count(*) from public.%I', tbl) into n; execute 'reset role'; return n;
+end $$;
+reset role;
+select pg_temp.visible('00000000-0000-4000-8000-000000000001','request_clarifications') > 0 as owner_sees_clarification \gset
+select pg_temp.visible('00000000-0000-4000-8000-000000000002','request_clarifications') = 0 as other_does_not \gset
+do $$ begin
+  begin perform pg_temp.visible('00000000-0000-4000-8000-000000000001','agent_request_stages'); raise exception 'stages readable'; exception when insufficient_privilege then null; end;
+end $$;
+select :'owner_sees_clarification' as owner, :'other_does_not' as other;
+rollback;
