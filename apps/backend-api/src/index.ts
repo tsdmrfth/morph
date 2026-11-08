@@ -164,12 +164,7 @@ export function backendHandler({
                 .from("agent_requests")
                 .select("id")
                 .eq("user_id", userId)
-                .in(
-                  "status",
-                  body.clarify
-                    ? ["queued", "running", "awaiting_user", "publishing", "reconcile_required"]
-                    : ["queued", "running", "publishing", "reconcile_required"],
-                )
+                .in("status", ["queued", "running", "publishing", "reconcile_required"])
                 .maybeSingle(),
             );
 
@@ -271,6 +266,11 @@ export function backendHandler({
         if (call.error) {
           if (/clarification_unavailable|invalid_answer/.test(call.error.message ?? "")) {
             return reply({ error: "clarification_unavailable" }, 409);
+          }
+
+          // Taking a paused request back needs a free channel; the question stays open.
+          if (/pipeline_busy/.test(call.error.message ?? "")) {
+            return reply({ error: "pipeline_busy" }, 409);
           }
 
           throw new Error("pipeline_unavailable");

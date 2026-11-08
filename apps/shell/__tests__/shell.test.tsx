@@ -779,3 +779,49 @@ test("a backend that does not allow questions gets the plain request instead", a
   await act(async () => tree.unmount());
   await AsyncStorage.clear();
 });
+
+test("an answer refused because the channel is busy keeps the question open and says so", async () => {
+  const id = await openPanel("queued");
+
+  jest.spyOn(globalThis, "fetch").mockImplementation(async (url, options) => {
+    if (options.method === "POST") {
+      return { ok: false, json: async () => ({ error: "pipeline_busy" }) };
+    }
+
+    return {
+      ok: true,
+      json: async () =>
+        String(url).includes("/events")
+          ? { events: [] }
+          : { status: "awaiting_user", clarification: { reasons: ["missing_detail"] } },
+    };
+  });
+
+  let tree;
+
+  await act(async () => {
+    tree = create(
+      <Shell
+        authClient={fakeAuthClient({ access_token: "fixture-token" })}
+        UserApp={() => <Text>fixture</Text>}
+      />,
+    );
+  });
+
+  expect(id).toBeTruthy();
+  await act(async () => tree.root.findByProps({ testID: "morph-overlay" }).props.onPress());
+
+  await act(async () =>
+    tree.root
+      .findByProps({ accessibilityLabel: "Answer to Morph" })
+      .props.onChangeText("the button"),
+  );
+
+  await act(async () => tree.root.findByProps({ testID: "request-submit" }).props.onPress());
+  expect(renderedText(tree)).toContain("Another change is being worked on");
+  expect(
+    tree.root.findAllByProps({ accessibilityLabel: "Answer to Morph" }).length,
+  ).toBeGreaterThan(0);
+  await act(async () => tree.unmount());
+  await AsyncStorage.clear();
+});

@@ -63,6 +63,8 @@ const questions: Record<string, string> = {
 const failures: Record<string, string> = {
   request_cancelled: "Request cancelled.",
   clarification_expired: "The question timed out. You can send your idea again.",
+  clarification_base_changed:
+    "Your app changed while the question was open. Please send your idea again.",
 };
 
 type Event = { id: number; code: string; created_at: string };
@@ -399,7 +401,9 @@ export function RequestPanel({
         setMessage(
           (error as { code?: string }).code === "clarification_unavailable"
             ? "This question is no longer open."
-            : "Unable to send your answer. Check your connection.",
+            : (error as { code?: string }).code === "pipeline_busy"
+              ? "Another change is being worked on. Try your answer again in a moment."
+              : "Unable to send your answer. Check your connection.",
         );
       }
     } finally {

@@ -224,7 +224,8 @@ test("clarifying is opt-in on the server, and a busy retry sees a paused request
 
   on.setBusy();
   await on.handler(req({ ...body, clarify: true }));
-  assert.ok(JSON.stringify(on.calls).includes("awaiting_user"));
+  // A paused request no longer holds the channel, so it is never a re-attach target.
+  assert.equal(JSON.stringify(on.calls).includes("awaiting_user"), false);
 
   plain.setBusy();
   await plain.handler(req(body));
