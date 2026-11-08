@@ -17,6 +17,9 @@ export interface ConsumerOptions {
   repo: string;
   outputRoot: string;
   edit: AgentTask["edit"];
+  plan?: AgentTask["plan"];
+  /** Stage flags, read once per job and pinned into the run config. */
+  stages?: AgentTask["stages"];
   head(platform: string, runtime: string): Promise<{ group: string; branch: string }>;
   publicEnv: Record<string, string>;
 }
@@ -111,6 +114,8 @@ async function processAgentJobInner(
       outputRoot: options.outputRoot,
       contract: await readFile(join(options.repo, "packages/shell-api/src/index.d.ts")),
       edit: options.edit,
+      plan: options.plan,
+      stages: options.stages,
       validate: async (files) => {
         const sourceFiles = inventory(files);
         const sourceManifestHash = hash(JSON.stringify(sourceFiles));
@@ -156,6 +161,7 @@ async function processAgentJobInner(
             generated.validation,
             generated.attempts,
             generated.runConfig,
+            generated.plan,
           ),
         }),
     );

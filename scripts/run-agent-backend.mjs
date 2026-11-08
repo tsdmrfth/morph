@@ -109,6 +109,10 @@ try {
       },
       edit: (workspace, model, prompt, report, run) =>
         runClaude(workspace, auth, model, prompt, report, run),
+      // Plan stage ships dark: MORPH_AGENT_PLAN_STAGE=1 turns it on; each job pins it in its run config.
+      plan: (workspace, model, prompt, run) =>
+        runClaude(workspace, auth, model, prompt, undefined, run),
+      stages: { plan: env.MORPH_AGENT_PLAN_STAGE === "1" },
     };
 
     const workerId = `agent-${randomUUID()}`;

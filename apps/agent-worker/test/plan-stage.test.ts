@@ -1,0 +1,355 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { chmod, lstat, mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Budget } from "../src/budget.ts";
+import { AgentEditError } from "../src/failures.ts";
+import { PlanUncertainError, PlanValidationError } from "../src/plan.ts";
+import { PLAN_PROFILE } from "../src/profiles.ts";
+import { hash, inventory } from "../src/snapshot.ts";
+import { generateSnapshot, type AgentTask } from "../src/workflow.ts";
+import { withTrace } from "../../build-worker/src/trace.ts";
+
+const files = [
+  { path: "package.json", bytes: Buffer.from("{}") },
+  { path: "src/App.tsx", bytes: Buffer.from("export default function App() { return null; }") },
+];
+
+const parent = {
+  snapshotId: "16c06b91-b746-42b2-9643-860699429b83",
+  userId: "00000000-0000-4000-8000-000000000001",
+  baseShellCommit: "1".repeat(40),
+  runtimeVersion: "test",
+  dependencyLockHash: hash("lock"),
+  sourceManifestHash: hash(JSON.stringify(inventory(files))),
+  files,
+  lock: Buffer.from("lock"),
+};
+
+const GOOD = "export default function App() { return 1; }";
+
+const plan = (change: Record<string, unknown> = {}) =>
+  JSON.stringify({
+    schemaVersion: 1,
+    files: [{ path: "user-app/src/App.tsx", action: "modify" }],
+    criteria: [{ id: "AC1", text: "Shows one" }],
+    packages: [],
+    validation: { path: "static_and_runner" },
+    uncertain: { flag: false, reasons: [] },
+    ...change,
+  });
+
+async function unlock(path: string) {
+  await chmod(path, 0o700).catch(() => {});
+
+  if ((await lstat(path).catch(() => undefined))?.isDirectory()) {
+    for (const entry of await readdir(path)) {
+      await unlock(join(path, entry));
+    }
+  }
+}
+
+async function run(task: Partial<AgentTask>) {
+  const out = await mkdtemp(join(tmpdir(), "morph-plan-"));
+  const order: string[] = [];
+  const records: Record<string, unknown>[] = [];
+  const sleeps: number[] = [];
+
+  const promise = withTrace(
+    {},
+    () =>
+      generateSnapshot({
+        parent,
+        contract: Buffer.from("x"),
+        request: "secret request detail",
+        outputRoot: out,
+        sleep: async (ms) => void sleeps.push(ms),
+        validate: async () => ({}),
+        edit: async (ws) => {
+          order.push("edit");
+          await ws.writeFile("user-app/src/App.tsx", GOOD);
+        },
+        ...task,
+      }),
+    (record) => records.push(record),
+  );
+
+  return {
+    promise,
+    order,
+    records,
+    sleeps,
+    cleanup: async () => {
+      await unlock(out);
+      await rm(out, { recursive: true, force: true });
+    },
+  };
+}
+
+const events = (records: Record<string, unknown>[], name: string) =>
+  records.filter((record) => record.event === name);
+
+test("with the flag off the plan session never runs, even if one is supplied", async () => {
+  let planned = 0;
+
+  const r = await run({
+    plan: async () => {
+      planned++;
+
+      return plan();
+    },
+  });
+
+  try {
+    const done = await r.promise;
+    assert.equal(planned, 0);
+    assert.equal("plan" in done.runConfig, false);
+    assert.equal(done.plan, undefined);
+    assert.equal(events(r.records, "agent_plan_started").length, 0);
+
+    const sealed = JSON.parse(await readFile(join(done.root, "validation.json"), "utf8"));
+    assert.equal("plan" in sealed.validation, false);
+  } finally {
+    await r.cleanup();
+  }
+});
+
+test("with the flag on a valid plan runs first, then coding, and is recorded as counts", async () => {
+  const seen: { prompt: string; profile: string; timeoutMs: number }[] = [];
+
+  const r = await run({
+    stages: { plan: true },
+    plan: async (_ws, model, prompt, options) => {
+      assert.equal(model, "sonnet");
+      seen.push({ prompt, profile: options.profile.name, timeoutMs: options.timeoutMs });
+
+      return plan();
+    },
+  });
+
+  try {
+    const done = await r.promise;
+    assert.equal(done.runConfig.stages.plan, true);
+    assert.equal(done.runConfig.plan?.profile, "plan");
+    assert.deepEqual(done.plan?.files.length, 1);
+    assert.equal(seen[0]!.profile, "plan");
+    assert.equal(seen[0]!.timeoutMs, PLAN_PROFILE.timeoutMs);
+    assert.deepEqual(JSON.parse(seen[0]!.prompt), { request: "secret request detail" });
+    assert.deepEqual(r.order, ["edit"]);
+
+    const sealed = JSON.parse(await readFile(join(done.root, "validation.json"), "utf8"));
+    assert.deepEqual(sealed.validation.plan, { schemaVersion: 1, files: 1, criteria: 1 });
+
+    const completed = events(r.records, "agent_plan_completed")[0]!;
+    assert.equal(completed.outcome, "valid");
+    assert.equal(completed.criteria, 1);
+    assert.equal(completed.configHash, done.runConfig.configHash);
+  } finally {
+    await r.cleanup();
+  }
+});
+
+test("an invalid plan stops the run before coding with a plan failure and no leaked text", async () => {
+  const r = await run({ stages: { plan: true }, plan: async () => "I will add a button" });
+
+  try {
+    await assert.rejects(r.promise, (error: Error) => {
+      assert.ok(error instanceof PlanValidationError);
+      assert.equal(error.message, "agent_plan_invalid");
+
+      return true;
+    });
+
+    assert.deepEqual(r.order, []);
+    const invalid = events(r.records, "agent_plan_invalid")[0]!;
+    assert.equal(invalid.reason, "not_json");
+    assert.equal(invalid.failure, "plan");
+    assert.equal(JSON.stringify(r.records).includes("secret request detail"), false);
+    assert.equal(JSON.stringify(r.records).includes("I will add a button"), false);
+  } finally {
+    await r.cleanup();
+  }
+});
+
+test("an uncertain plan or one that needs a package stops with agent_plan_uncertain", async () => {
+  for (const change of [
+    { uncertain: { flag: true, reasons: ["unclear"] } },
+    { packages: [{ name: "left-pad", reason: "pad" }] },
+  ]) {
+    const r = await run({ stages: { plan: true }, plan: async () => plan(change) });
+
+    try {
+      await assert.rejects(r.promise, (error: Error) => {
+        assert.ok(error instanceof PlanUncertainError);
+        assert.equal(error.message, "agent_plan_uncertain");
+
+        return true;
+      });
+
+      assert.deepEqual(r.order, []);
+      assert.equal(events(r.records, "agent_plan_completed")[0]!.outcome, "uncertain");
+      assert.equal(JSON.stringify(r.records).includes("left-pad"), false);
+    } finally {
+      await r.cleanup();
+    }
+  }
+});
+
+test("the flag on without a plan session fails closed before anything starts", async () => {
+  const r = await run({ stages: { plan: true } });
+
+  try {
+    await assert.rejects(r.promise, /agent_plan_unavailable/);
+    assert.deepEqual(r.order, []);
+  } finally {
+    await r.cleanup();
+  }
+});
+
+test("a transient plan error waits and retries within the run's transient budget", async () => {
+  let calls = 0;
+
+  const r = await run({
+    stages: { plan: true },
+    plan: async () => {
+      if (++calls === 1) {
+        throw new AgentEditError("rate_limit", "agent_rate_limit_failed:x");
+      }
+
+      return plan();
+    },
+  });
+
+  try {
+    await r.promise;
+    assert.equal(calls, 2);
+    assert.deepEqual(r.sleeps, [30_000]);
+  } finally {
+    await r.cleanup();
+  }
+});
+
+test("plan and coding retries share one transient budget, and the plan retry is recorded", async () => {
+  let planCalls = 0;
+  let editCalls = 0;
+
+  const r = await run({
+    stages: { plan: true },
+    plan: async () => {
+      if (++planCalls === 1) {
+        throw new AgentEditError("rate_limit", "agent_rate_limit_failed:x");
+      }
+
+      return plan();
+    },
+    edit: async () => {
+      editCalls++;
+      throw new AgentEditError("rate_limit", "agent_rate_limit_failed:x");
+    },
+  });
+
+  try {
+    await assert.rejects(r.promise, /agent_rate_limit_failed/);
+    assert.deepEqual(r.sleeps, [30_000, 90_000]);
+    assert.equal(planCalls, 2);
+    assert.equal(editCalls, 2);
+  } finally {
+    await r.cleanup();
+  }
+});
+
+test("a plan retry that does not fit the budget ends the run", async () => {
+  let now = 0;
+  const budget = new Budget(60_000, () => now);
+
+  const r = await run({
+    stages: { plan: true },
+    budget,
+    plan: async () => {
+      now = 1;
+      throw new AgentEditError("rate_limit", "agent_rate_limit_failed:x");
+    },
+  });
+
+  try {
+    await assert.rejects(r.promise, /agent_budget_exhausted/);
+    assert.deepEqual(r.sleeps, []);
+  } finally {
+    await r.cleanup();
+  }
+});
+
+test("neither criteria text nor uncertainty reasons reach the trace", async () => {
+  const r = await run({
+    stages: { plan: true },
+    plan: async () =>
+      plan({
+        criteria: [{ id: "AC1", text: "private criterion wording" }],
+        uncertain: { flag: true, reasons: ["private uncertainty wording"] },
+      }),
+  });
+
+  try {
+    await assert.rejects(r.promise, PlanUncertainError);
+    const logged = JSON.stringify(r.records);
+    assert.equal(logged.includes("private criterion wording"), false);
+    assert.equal(logged.includes("private uncertainty wording"), false);
+  } finally {
+    await r.cleanup();
+  }
+
+  const bad = await run({
+    stages: { plan: true },
+    plan: async () => plan({ criteria: [{ id: "AC9", text: "private bad wording" }] }),
+  });
+
+  try {
+    await assert.rejects(bad.promise, PlanValidationError);
+    assert.equal(JSON.stringify(bad.records).includes("private bad wording"), false);
+  } finally {
+    await bad.cleanup();
+  }
+});
+
+test("a fatal plan session error is not retried", async () => {
+  let calls = 0;
+
+  const r = await run({
+    stages: { plan: true },
+    plan: async () => {
+      calls++;
+      throw new AgentEditError("authentication", "agent_authentication_failed:x");
+    },
+  });
+
+  try {
+    await assert.rejects(r.promise, /agent_authentication_failed/);
+    assert.equal(calls, 1);
+    assert.deepEqual(r.order, []);
+  } finally {
+    await r.cleanup();
+  }
+});
+
+test("no time left means the plan session does not start", async () => {
+  let calls = 0;
+  const spent = new Budget(10, () => 0);
+
+  const r = await run({
+    stages: { plan: true },
+    budget: spent,
+    plan: async () => {
+      calls++;
+
+      return plan();
+    },
+  });
+
+  try {
+    await assert.rejects(r.promise, /agent_budget_exhausted/);
+    assert.equal(calls, 0);
+  } finally {
+    await r.cleanup();
+  }
+});

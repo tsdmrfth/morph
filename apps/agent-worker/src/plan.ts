@@ -148,11 +148,18 @@ export function parsePlan(raw: string, parent: readonly Pick<Source, "path">[]):
     const path = text(entry.path, 240, "path");
     const relative = path.startsWith("user-app/") ? path.slice("user-app/".length) : "";
 
-    if (!relative || !editablePath(relative) || seen.has(path)) {
+    const folded = path.toLowerCase();
+
+    if (!relative || !editablePath(relative) || seen.has(folded)) {
       return fail("path");
     }
 
-    seen.add(path);
+    seen.add(folded);
+
+    // A new file cannot live under a path that is already a file in the parent.
+    if ([...existing].some((file) => relative.startsWith(`${file}/`))) {
+      return fail("path");
+    }
 
     if (entry.action !== "create" && entry.action !== "modify") {
       return fail("action");

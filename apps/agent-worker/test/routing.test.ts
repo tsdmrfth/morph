@@ -485,3 +485,8 @@ test("with no plan stage the recorded validation has exactly the pre-plan shape"
   const recorded = recordedValidation({ passed: true }, [], runConfig);
   assert.deepEqual(Object.keys(recorded), ["passed", "attempts", "runConfig"]);
 });
+
+test("a validator cannot claim a plan ran", () => {
+  const runConfig = createRunConfig({ profile: CODE_PROFILE, totalMs: 1, maxRepairAttempts: 3 });
+  assert.equal("plan" in recordedValidation({ plan: "forged" }, [], runConfig), false);
+});

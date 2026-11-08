@@ -197,3 +197,19 @@ test("an uncertain plan needs a reason and blocks coding", () => {
   assert.equal(reasonOf(flagged(["a", "b", "c", "d", "e", "f"])), "uncertain");
   assert.equal(planBlocksCoding(parsePlan(flagged(["unclear request"]), parent)), true);
 });
+
+test("paths are unique ignoring case and new files cannot sit under an existing file", () => {
+  const dup = withChange((p) => {
+    p.files = [
+      { path: "user-app/src/New.tsx", action: "create" },
+      { path: "user-app/src/new.tsx", action: "create" },
+    ];
+  });
+
+  const underFile = withChange((p) => {
+    p.files = [{ path: "user-app/src/App.tsx/x.tsx", action: "create" }];
+  });
+
+  assert.equal(reasonOf(dup), "path");
+  assert.equal(reasonOf(underFile), "path");
+});

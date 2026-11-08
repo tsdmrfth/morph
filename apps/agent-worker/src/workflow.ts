@@ -5,16 +5,24 @@ import { trace, traceSpan } from "../../build-worker/src/trace.ts";
 import { failureKindOf, type FailureKind } from "./failures.ts";
 import { Budget } from "./budget.ts";
 import { FeedbackLog } from "./feedback.ts";
-import { compileSignature, escalate } from "./routing.ts";
-import { CODE_PROFILE, type StageProfile } from "./profiles.ts";
-import { createRunConfig, type RunConfig } from "./runconfig.ts";
+import { compileSignature, escalate, MODELS } from "./routing.ts";
+import { CODE_PROFILE, PLAN_PROFILE, type StageProfile } from "./profiles.ts";
+import { createRunConfig, type RunConfig, type StageFlags } from "./runconfig.ts";
+import {
+  PlanUncertainError,
+  PlanValidationError,
+  parsePlan,
+  planBlocksCoding,
+  planSummary,
+  type Plan,
+} from "./plan.ts";
 
 export interface Attempt {
   attempt: number;
   model: string;
   /** Stable outcome string, kept as-is for stored snapshot metadata. */
   outcome: string;
-  stage: "edit" | "static" | "runner" | "complete";
+  stage: "plan" | "edit" | "static" | "runner" | "complete";
   /** Set when the attempt failed. */
   failure?: FailureKind;
   /** Content-free fingerprint of the failure, used to detect repeats. */
@@ -34,6 +42,18 @@ export interface AgentTask {
     run?: { timeoutMs: number; profile: StageProfile },
   ): Promise<void>;
   report?(code: string): Promise<void>;
+  /**
+   * Read-only planning session (PLAN_PROFILE); returns the planner's final message. Required when the plan
+   * stage is on: the run fails closed rather than skipping it.
+   */
+  plan?(
+    workspace: Workspace,
+    model: string,
+    prompt: string,
+    run: { timeoutMs: number; profile: StageProfile },
+  ): Promise<string>;
+  /** Stage flags for this request. Read once into the run config; nothing re-reads them mid-run. */
+  stages?: Partial<StageFlags>;
   validate(files: Source[]): Promise<Record<string, unknown>>;
   /** Injectable for tests. Defaults: a fresh Budget and a real timer. */
   budget?: Budget;
@@ -60,6 +80,10 @@ export async function generateSnapshot(task: AgentTask) {
     throw new Error("invalid_request");
   }
 
+  if (task.stages?.plan && !task.plan) {
+    throw new Error("agent_plan_unavailable");
+  }
+
   const workspace = await Workspace.create(task.parent.files, task.contract);
   const budget = task.budget ?? new Budget();
   const sleep = task.sleep ?? wait;
@@ -72,6 +96,7 @@ export async function generateSnapshot(task: AgentTask) {
     profile,
     totalMs: budget.totalMs,
     maxRepairAttempts: MAX_REPAIR_ATTEMPTS,
+    stages: task.stages,
   });
 
   trace("agent_run_config", {
@@ -83,11 +108,16 @@ export async function generateSnapshot(task: AgentTask) {
   });
 
   let transientRetries = 0;
+  let plan: Plan | undefined;
 
   const repairsUsed = () =>
     attempts.filter((item) => item.failure === "policy" || item.failure === "compile").length;
 
   try {
+    if (runConfig.stages.plan) {
+      plan = await planStage();
+    }
+
     while (repairsUsed() < runConfig.budget.maxRepairAttempts) {
       if (!budget.canAfford()) {
         trace("agent_budget_exhausted", { remainingMs: budget.remainingMs() });
@@ -208,7 +238,7 @@ export async function generateSnapshot(task: AgentTask) {
           task.parent,
           files,
           task.request,
-          recordedValidation(validation, attempts, runConfig),
+          recordedValidation(validation, attempts, runConfig, plan),
         ),
       );
 
@@ -219,12 +249,106 @@ export async function generateSnapshot(task: AgentTask) {
         configHash: runConfig.configHash,
       });
 
-      return { ...sealed, attempts, validation, runConfig };
+      return { ...sealed, attempts, validation, runConfig, plan };
     }
 
     throw new Error("agent_repair_exhausted");
   } finally {
     await workspace.dispose();
+  }
+
+  /**
+   * One read-only session that must end in a valid, confident plan. A bad plan is not retried (the failure
+   * is "plan", spends no repair attempt); transient provider errors share the run's transient budget. The
+   * plan is only checked and counted here: it is not handed to the coding session.
+   */
+  async function planStage(): Promise<Plan> {
+    const model = MODELS.initial;
+    const prompt = JSON.stringify({ request: task.request });
+    let raw: string;
+
+    for (;;) {
+      if (!budget.canAfford()) {
+        trace("agent_budget_exhausted", { remainingMs: budget.remainingMs() });
+        throw new Error("agent_budget_exhausted");
+      }
+
+      trace("agent_plan_started", { model, configHash: runConfig.configHash });
+
+      try {
+        raw = await traceSpan("agent_plan", { model }, () =>
+          task.plan!(workspace, model, prompt, {
+            timeoutMs: budget.sessionTimeoutMs(PLAN_PROFILE.timeoutMs),
+            profile: PLAN_PROFILE,
+          }),
+        );
+
+        break;
+      } catch (error) {
+        const failure = failureKindOf(error);
+        trace("agent_plan_failed", { model, failure });
+
+        if (failure !== "transient" || transientRetries >= runConfig.budget.maxTransientRetries) {
+          throw error;
+        }
+
+        const delay = runConfig.budget.transientWaitsMs[transientRetries]!;
+
+        if (!budget.canAfford(delay)) {
+          trace("agent_budget_exhausted", { remainingMs: budget.remainingMs() });
+          throw new Error("agent_budget_exhausted", { cause: error });
+        }
+
+        transientRetries++;
+
+        // Not a repair attempt (number 0, never counted), but the record explains the shared wait budget.
+        attempts.push({
+          attempt: 0,
+          model,
+          outcome: "plan_transient_retry",
+          stage: "plan",
+          failure: "transient",
+        });
+
+        trace("agent_transient_retry", { model, retry: transientRetries, waitMs: delay });
+        await sleep(delay);
+      }
+    }
+
+    let parsed: Plan;
+
+    try {
+      parsed = parsePlan(raw, task.parent.files);
+    } catch (error) {
+      if (error instanceof PlanValidationError) {
+        trace("agent_plan_invalid", {
+          model,
+          outcome: "invalid",
+          reason: error.reason,
+          failure: "plan",
+          configHash: runConfig.configHash,
+        });
+      }
+
+      throw error;
+    }
+
+    const blocked = planBlocksCoding(parsed);
+    const { files, criteria } = planSummary(parsed);
+
+    trace("agent_plan_completed", {
+      model,
+      outcome: blocked ? "uncertain" : "valid",
+      files,
+      criteria,
+      configHash: runConfig.configHash,
+    });
+
+    if (blocked) {
+      throw new PlanUncertainError();
+    }
+
+    return parsed;
   }
 }
 
@@ -236,8 +360,18 @@ export function recordedValidation(
   validation: Record<string, unknown>,
   attempts: readonly Attempt[],
   runConfig: RunConfig,
+  plan?: Plan,
 ) {
-  return { ...validation, attempts, runConfig };
+  // The plan appears as counts only, and only when the stage ran, so a flag-off record is unchanged.
+  const recorded: Record<string, unknown> = { ...validation, attempts, runConfig };
+
+  if (plan) {
+    recorded.plan = planSummary(plan);
+  } else {
+    delete recorded.plan; // Only the run itself may claim a plan ran.
+  }
+
+  return recorded;
 }
 
 export class RepairableValidationError extends Error {}
