@@ -441,6 +441,7 @@ export type Database = {
         Returns: undefined
       }
       expire_clarifications: { Args: never; Returns: number }
+      expire_clarifications_locked: { Args: never; Returns: number }
       park_agent_request: {
         Args: {
           p_job_id: string
@@ -461,7 +462,7 @@ export type Database = {
         Returns: undefined
       }
       append_request_event: {
-        Args: { p_code: string; p_request_id: string }
+        Args: { p_code: string; p_job_id?: string; p_request_id: string; p_worker_id?: string }
         Returns: undefined
       }
       begin_build_publication: {

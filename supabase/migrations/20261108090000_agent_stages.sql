@@ -4,7 +4,6 @@
 -- Flag-off behaviour is unchanged: nothing here is reached unless a worker writes stage state or parks a
 -- request, and a request without a stage row still fails on lease expiry exactly as before.
 -- Apply this BEFORE deploying a worker that reports the new event codes: report() fails on unknown codes.
--- Rollback: supabase/rollbacks/20261108090000_agent_stages.down.sql.
 
 -- 1. Status and event codes. The status trigger turns every status into a 'request_<status>' event, so the
 -- new code must be allowed in the same migration as the new status.
@@ -77,6 +76,14 @@ begin
       returning r.id)
   select count(*) into n from expired;
   return n;
+end $$;
+
+-- Same expiry for callers that do not hold the lock themselves (the API, when a question is read after its deadline).
+create function public.expire_clarifications_locked() returns integer
+language plpgsql set search_path = '' as $$
+begin
+  perform pg_advisory_xact_lock(711003);
+  return public.expire_clarifications();
 end $$;
 
 -- A lost lease no longer ends a request that has stage state: it is requeued (at most twice) and resumes.
@@ -262,12 +269,12 @@ begin
   return build_id;
 end $$;
 
-revoke all on function public.expire_clarifications(), public.expire_stale_jobs(integer),
+revoke all on function public.expire_clarifications(), public.expire_clarifications_locked(), public.expire_stale_jobs(integer),
   public.save_agent_stage(uuid, text, jsonb, text, jsonb), public.park_agent_request(uuid, text, text[], integer),
   public.answer_agent_request(uuid, uuid, text), public.cancel_agent_request(uuid, uuid),
   public.enqueue_agent_request(uuid, uuid, text, text, text, boolean, boolean),
   public.enqueue_build(uuid, uuid, text, boolean, uuid, jsonb) from public, anon, authenticated;
-grant execute on function public.expire_clarifications(), public.expire_stale_jobs(integer),
+grant execute on function public.expire_clarifications(), public.expire_clarifications_locked(), public.expire_stale_jobs(integer),
   public.save_agent_stage(uuid, text, jsonb, text, jsonb), public.park_agent_request(uuid, text, text[], integer),
   public.answer_agent_request(uuid, uuid, text), public.cancel_agent_request(uuid, uuid),
   public.enqueue_agent_request(uuid, uuid, text, text, text, boolean, boolean),

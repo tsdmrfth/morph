@@ -142,6 +142,45 @@ begin
   select * into j from public.claim_agent_job('w1');
   perform public.finish_agent_job(j.id,'w1',null,'agent_pipeline_failed');
 
+  -- K: progress events are fenced by job and worker; a lost lease requeue does not repeat queued/running
+  rid2 := public.enqueue_agent_request(u1,'30000000-0000-4000-8000-000000000001','r','ios','fenced',false,true);
+  select * into j from public.claim_agent_job('w1');
+  perform public.append_request_event(rid2,'agent_sonnet',j.id,'w1');
+  perform pg_temp.fails(format('select public.append_request_event(%L,%L,%L,%L)',rid2,'agent_opus',j.id,'w2'),'job_not_running');
+  perform pg_temp.fails(format('select public.append_request_event(%L,%L,%L,%L)',rid2,'agent_opus',gen_random_uuid(),'w1'),'job_not_running');
+  assert (select count(*) from public.request_events where request_id=rid2 and code='agent_sonnet')=1,'owner event written';
+  assert not exists(select 1 from public.request_events where request_id=rid2 and code='agent_opus'),'zombie event refused';
+  perform public.append_request_event(rid2,'agent_opus'); -- unfenced form still works for the trigger and old callers
+  assert (select count(*) from public.request_events where request_id=rid2 and code='agent_opus')=1,'unfenced form writes';
+  perform public.save_agent_stage(j.id,'w1','{"plan":true}','h','{}');
+  update public.jobs set locked_at = now() - interval '1 hour' where id=j.id;
+  perform public.expire_stale_jobs(1800);
+  assert (select status from public.agent_requests where id=rid2)='queued','requeued after lease loss';
+  select * into j from public.claim_agent_job('w2');
+  assert (select count(*) from public.request_events where request_id=rid2 and code='request_queued')=1,'queued not repeated';
+  assert (select count(*) from public.request_events where request_id=rid2 and code='request_running')=1,'running not repeated';
+  perform public.finish_agent_job(j.id,'w2',null,'agent_pipeline_failed');
+
+  -- L: the question after a park/answer still shows queued and running again (a real resume, not a requeue)
+  rid2 := public.enqueue_agent_request(u1,'30000000-0000-4000-8000-000000000001','r','ios','resume',false,true);
+  select * into j from public.claim_agent_job('w1');
+  perform public.park_agent_request(j.id,'w1','{missing_detail}',600);
+  perform public.answer_agent_request(rid2,u1,'yes');
+  select * into j from public.claim_agent_job('w1');
+  assert (select string_agg(code,',' order by id) from public.request_events where request_id=rid2
+    and code like 'request\_%')='request_queued,request_running,request_awaiting_user,request_queued,request_running',
+    (select 'resume events: '||string_agg(code,',' order by id) from public.request_events where request_id=rid2);
+  perform public.finish_agent_job(j.id,'w1',null,'agent_pipeline_failed');
+
+  -- M: the locked expiry wrapper ends a dead question
+  rid2 := public.enqueue_agent_request(u1,'30000000-0000-4000-8000-000000000001','r','ios','dead',false,true);
+  select * into j from public.claim_agent_job('w1');
+  perform public.park_agent_request(j.id,'w1','{missing_detail}',600);
+  update public.request_clarifications set awaiting_until = now() - interval '1 minute' where request_id=rid2;
+  assert (select status from public.agent_requests where id=rid2)='awaiting_user','still marked paused before expiry';
+  assert public.expire_clarifications_locked()=1,'one expired';
+  assert (select status||'/'||error_code from public.agent_requests where id=rid2)='failed/clarification_expired','expired';
+
   -- J: another change was published while the question was open
   rid2 := public.enqueue_agent_request(u1,'30000000-0000-4000-8000-000000000001','r','ios','stale',false,true);
   select * into j from public.claim_agent_job('w1');

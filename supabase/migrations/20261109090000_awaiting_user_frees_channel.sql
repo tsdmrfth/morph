@@ -2,7 +2,7 @@
 -- block everyone else (or the same user's next request), so "awaiting_user" leaves the open-request checks and
 -- the one-open-request index. Taking the request back is guarded instead: the answer needs a free channel
 -- (pipeline_busy otherwise, the question stays open) and an unchanged published head (otherwise the request ends
--- with clarification_base_changed). Rollback: supabase/rollbacks/20261109090000_awaiting_user_frees_channel.down.sql
+-- with clarification_base_changed).
 drop index public.agent_requests_one_open;
 create unique index agent_requests_one_open on public.agent_requests(user_id)
   where status in ('queued','running','publishing','reconcile_required');
