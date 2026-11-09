@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "platforms": ["ios", "android"],
+  "dependencies": ["react", "react-native"],
+  "nativeModules": [],
+  "permissions": { "ios": [], "android": [] },
+  "allowedImports": ["react", "react-native", "react/jsx-runtime"],
+  "typeOnlyImports": []
+}

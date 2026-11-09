@@ -3,6 +3,8 @@ import { importPolicy, type RuntimeManifest } from "./manifest.ts";
 
 export * from "./manifest.ts";
 
+export * from "./derive.ts";
+
 export const MAX_FILE_BYTES = 512 * 1024;
 
 export const MAX_SOURCE_BYTES = 8 * 1024 * 1024;
