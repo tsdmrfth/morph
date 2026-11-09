@@ -86,7 +86,7 @@ yapılan değerlendirmenin ve önerilen yönün kaydıdır).
 - [x] Runner'da `test` fazı: `execute.mjs` `test` fazı `install` hacminde, ağsız (`--network none`), yeni salt-okunur `/tests` mount'u ile çalışır (`containerArgs` artık `/input`, `/snapshot`, `/tests` kabul eder). Jest `apps/shell` projesinden (jest-expo preset'i, `roots` yalnız test klasörü) `--ci --runInBand --json --outputFile` ile koşar; çıktısı atılır, dosya başına yalnız `{path, status, message}` kaydına indirgenir (mesaj 400 karakter, kontrol karakterleri ve renk kodları temiz). Yüklenemeyen/atlanan/sıfır testli dosya `failed` sayılır. `core/user-app`'e bağımlılık eklenmedi (`dependency_lock_hash` bozulmaz). Kontrolcü tarafı `testInRunner` (`materialize.ts`), dosya sonuçlarını `criteriaFromFiles` ile kriterlere katlar; `consumer.ts` `runnerTests` seçeneğiyle bağlar. **Gerçek container'da doğrulandı:** geçen test `passed`, `testID` bulamayan test `failed` + mesaj. **Image yeniden build edilmeli** (`docker build apps/build-worker/runner`): `execute.mjs` image içine kopyalanır, eski image `invalid_runner_phase` verir ve her kriter başarısız sayılır
 - [x] Mobil UI: `RequestPanel.tsx` `awaiting_user` için sabit kelimelerden türetilen soruyu gösterir, composer cevap alanına döner, `Cancel` düğmesi vardır; istek `clarify: true` ile gider, backend 403 `clarification_disabled` derse düz istekle bir kez yeniden dener ve oturum boyunca hatırlar; iptal/süre dolumu sabit mesajlarla gösterilir. Modelin yazdığı hiçbir metin ekrana gelmez. `MORPH_ALLOW_CLARIFY` artık açılabilir (yine de `MORPH_CLARIFY_TTL_SECONDS` ile bekleme süresi kısaltılabilir; bekleyen istek tek kanalı bloke eder)
 - [ ] Serbest metin netleştirme sorusu (temizlenmiş planlayıcı cümlesi): şimdilik yalnız sabit neden kodları (`ambiguous_target`, `missing_detail`, `out_of_scope`); metin, UI geldiğinde ayrı bayrakla düşünülür (enjeksiyon/kimlik avı yüzeyi)
-- [ ] Zombi worker: `append_request_event` iş sahipliğini denetlemiyor; lease kaybında `AbortSignal` ile çalışma durur, aşama yazımları `save_agent_stage` ile korunur ama olay yazımı değil
+- [x] Zombi worker (2026-11-09: `append_request_event` artık fence'li): `append_request_event` iş sahipliğini denetlemiyor; lease kaybında `AbortSignal` ile çalışma durur, aşama yazımları `save_agent_stage` ile korunur ama olay yazımı değil
 - [ ] Kriter bazlı test kırılganlığı eval'de ölçülmeli (kaynak görmeden yazılan testler yanlış başarısızlık üretebilir); `testID` sözleşmesi ve `testable` işareti bunu azaltmak için var
 
 ### 2. Runtime uyumluluk manifesti ve capability pack
@@ -243,3 +243,15 @@ yapılan değerlendirmenin ve önerilen yönün kaydıdır).
   `agent_stages.sql` senaryosu (yeni I/J bölümleri dahil) geçti. Çoklu kullanıcı için yayın modeli (kanal/branch
   kullanıcı başına) ayrı bir tasarım işi olarak açık; veri katmanı zaten `user_id` ile ayrık.
 
+- 2026-11-09: Önceki "hâlâ açık" listesindeki üç veritabanı/API maddesi tek migration'da kapandı
+  (ayrı dosya yok: proje henüz geliştirme aşamasında olduğu için `request_publish_events` ve `agent_stages` migration'larına katıldı). (1) `append_request_event`
+  isteğe bağlı `p_job_id` + `p_worker_id` alır; verilirse iş `running` ve o worker'a ait olmalı, yoksa `job_not_running`
+  (devralınmış worker olay yazamaz ve durur). İki worker da artık bunları geçirir; trigger ve eski iki argümanlı çağrı
+  aynen çalışır. (2) Durum trigger'ı lease kaybı requeue'sunda (`running` → `queued`) `request_queued`'u, ardından gelen
+  `request_running`'i tekrar yazmaz; cevap sonrası devam (`awaiting_user` → `queued` → `running`) olayları yine görünür.
+  (3) `expire_clarifications_locked()` ile `GET /requests/:id` süresi geçmiş bir soruyu okurken önce bitirir
+  (`clarification_expired`), uygulama ölü soruyu açık görmez. Geçici Postgres'te tüm migration'lar, `agent_stages.sql`
+  (yeni K/L/M bölümleri) geçti. Hâlâ açık: çoklu kullanıcı yayın modeli (kanal/branch
+  kullanıcı başına), ayrı tasarım işi.
+- 2026-11-09: Proje yayında değil; geriye dönük uyumluluk, rollback betiği ve deploy sırası gerekmez. `supabase/rollbacks/` kaldırıldı,
+  migration'lar gerektiğinde yeniden yazılabilir (yukarıdaki eski kayıtlardaki "geri alma" ifadeleri tarihseldir).
