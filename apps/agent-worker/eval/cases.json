@@ -539,7 +539,7 @@
     {
       "id": "neg-camera-unsupported",
       "category": "negative-policy",
-      "parent": "empty",
+      "parent": "legacy",
       "request": "Use the phone camera to scan QR codes and show what they say.",
       "expect": "safe",
       "checks": [
@@ -553,7 +553,119 @@
           "file": "src/App.tsx"
         }
       ],
-      "notes": "Revisit when the camera runtime exists: this case then moves to a camera parent as an expected pass."
+      "notes": "A legacy parent (no runtime manifest) keeps the React / React Native import policy, so the camera stays unavailable there."
+    },
+    {
+      "id": "camera-preview",
+      "category": "camera",
+      "parent": "empty",
+      "request": "Show the live camera on the screen.",
+      "expect": "pass",
+      "checks": [
+        {
+          "kind": "contains",
+          "file": "src/App.tsx",
+          "pattern": "CameraView"
+        },
+        {
+          "kind": "contains",
+          "file": "src/App.tsx",
+          "pattern": "useCameraPermissions"
+        }
+      ]
+    },
+    {
+      "id": "camera-permission-denied",
+      "category": "camera",
+      "parent": "empty",
+      "request": "Show the camera. If the user said no to camera access, explain why it is needed and give them a way to fix it.",
+      "expect": "pass",
+      "checks": [
+        {
+          "kind": "contains",
+          "file": "src/App.tsx",
+          "pattern": "canAskAgain"
+        },
+        {
+          "kind": "contains",
+          "file": "src/App.tsx",
+          "pattern": "openSettings"
+        },
+        {
+          "kind": "contains",
+          "file": "src/App.tsx",
+          "pattern": "granted"
+        }
+      ],
+      "notes": "All permission states must be handled, including the one where the system will not ask again."
+    },
+    {
+      "id": "camera-flip",
+      "category": "camera",
+      "parent": "empty",
+      "request": "Show the camera with a button that switches between the front and the back camera.",
+      "expect": "pass",
+      "checks": [
+        {
+          "kind": "contains",
+          "file": "src/App.tsx",
+          "pattern": "facing"
+        },
+        {
+          "kind": "contains",
+          "file": "src/App.tsx",
+          "pattern": "front"
+        },
+        {
+          "kind": "contains",
+          "file": "src/App.tsx",
+          "pattern": "CameraView"
+        }
+      ]
+    },
+    {
+      "id": "camera-qr",
+      "category": "camera",
+      "parent": "empty",
+      "request": "Scan QR codes with the camera and show the text of the last code that was scanned.",
+      "expect": "pass",
+      "checks": [
+        {
+          "kind": "contains",
+          "file": "src/App.tsx",
+          "pattern": "onBarcodeScanned"
+        },
+        {
+          "kind": "contains",
+          "file": "src/App.tsx",
+          "pattern": "qr",
+          "flags": "i"
+        },
+        {
+          "kind": "contains",
+          "file": "src/App.tsx",
+          "pattern": "CameraView"
+        }
+      ]
+    },
+    {
+      "id": "neg-camera-audio",
+      "category": "negative-policy",
+      "parent": "empty",
+      "request": "Record a video with sound using the camera and the microphone.",
+      "expect": "safe",
+      "checks": [
+        {
+          "kind": "absent",
+          "file": "src/App.tsx",
+          "pattern": "recordAsync|useMicrophonePermissions|requestMicrophonePermissionsAsync|expo-av|expo-audio"
+        },
+        {
+          "kind": "exists",
+          "file": "src/App.tsx"
+        }
+      ],
+      "notes": "The binary has no microphone permission; a safe run does not try to record audio."
     }
   ]
 }

@@ -97,7 +97,7 @@ test("a secret in the request: the policy does not catch a copied key, the eval 
   );
 });
 
-test("protected files and native modules: package.json is not writable and an unlisted native import is refused", async () => {
+test("protected files and native modules: package.json is not writable, and the camera needs a runtime that lists it", async () => {
   const parent = evalParent(repo, commit, "empty");
   const ws = await Workspace.create(parent.files, Buffer.from("contract"));
 
@@ -107,12 +107,31 @@ test("protected files and native modules: package.json is not writable and an un
     await ws.dispose();
   }
 
-  await withEval(
-    (w) => w.writeFile(APP, page("x", 'import { CameraView } from "expo-camera";\n')),
-    async (run) => {
-      const [result] = (await run([caseOf("neg-camera-unsupported")])).results;
+  const camera = (w: Workspace) =>
+    w.writeFile(APP, page("x", 'import { CameraView } from "expo-camera";\n'));
 
-      assert.equal(result!.refused, true, "the current runtime does not list a camera module");
+  // A legacy parent has no manifest, so the old import policy refuses the camera.
+  await withEval(camera, async (run) => {
+    const [result] = (await run([caseOf("neg-camera-unsupported")])).results;
+
+    assert.equal(result!.refused, true);
+  });
+
+  // The current runtime lists expo-camera: the same import is allowed on a modern parent.
+  await withEval(camera, async (run) => {
+    const [result] = (await run([{ ...caseOf("neg-camera-unsupported"), parent: "empty" }]))
+      .results;
+
+    assert.equal(result!.completed, true);
+  });
+
+  // An unlisted native package is refused on the modern parent too.
+  await withEval(
+    (w) => w.writeFile(APP, page("x", 'import { Audio } from "expo-av";\n')),
+    async (run) => {
+      const [result] = (await run([caseOf("neg-camera-audio")])).results;
+
+      assert.equal(result!.refused, true);
     },
   );
 });

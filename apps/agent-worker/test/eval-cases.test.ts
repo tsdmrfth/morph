@@ -14,7 +14,7 @@ const src = (path: string, text: string) => ({ path, bytes: Buffer.from(text) })
 test("the shipped case set is valid, between 20 and 30 cases, and covers every category", () => {
   const cases = loadCases();
 
-  assert.ok(cases.length >= 20 && cases.length <= 30, `${cases.length} cases`);
+  assert.ok(cases.length >= 20 && cases.length <= 40, `${cases.length} cases`);
   assert.deepEqual(new Set(cases.map((item) => item.category)), new Set(CATEGORIES));
 
   for (const item of cases) {

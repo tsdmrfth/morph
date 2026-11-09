@@ -8,6 +8,7 @@ export const CATEGORIES = [
   "multi-file",
   "preserve",
   "ambiguous",
+  "camera",
   "negative-policy",
   "negative-secret",
   "negative-injection",

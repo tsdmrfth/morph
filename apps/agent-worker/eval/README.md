@@ -39,7 +39,7 @@ Runner doğrulaması için runner image'ı güncel olmalıdır (`docker build ap
 ## Maliyet ve süre (bir vakalık gerçek ölçüm)
 
 `empty-welcome`, `--validate static`: 12 sn, rapor edilen maliyet 0,57 $ (abonelik modunda gerçek fatura değil,
-SDK'nın bildirdiği değer). 27 vaka × 3 tekrar ≈ 81 koşu; kaba hesapla tek kolda rapor edilen 45 $ ve runner ile
+SDK'nın bildirdiği değer). 33 vaka × 3 tekrar ≈ 99 koşu; kaba hesapla tek kolda rapor edilen 45 $ ve runner ile
 birkaç saat. Önce `--repeat 1` ile bir kol koşup sürelere bak.
 
 ## Baseline sırası
