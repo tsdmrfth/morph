@@ -4,6 +4,7 @@
     "NOTES.md",
     "examples/counter.tsx",
     "examples/checklist.tsx",
-    "examples/toggle-settings.tsx"
+    "examples/toggle-settings.tsx",
+    "examples/camera-scanner.tsx"
   ]
 }
