@@ -2,8 +2,15 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
 import type { Tables } from "@morph/db";
+import { manifestMatchesParent, type RuntimeManifest } from "@morph/validation";
 import { assert, buildEnv, publicEnv, run, sha256 } from "./common.ts";
-import { gitBlob, validateFiles, writeSources, type loadSnapshot } from "./snapshots.ts";
+import {
+  gitBlob,
+  manifestOfCommit,
+  validateFiles,
+  writeSources,
+  type loadSnapshot,
+} from "./snapshots.ts";
 import {
   decodeExport,
   docker,
@@ -29,7 +36,15 @@ const shellPaths = [
   ".nvmrc",
 ];
 
-export async function materializeShell(repo: string, commit: string): Promise<string> {
+/** Where the runner finds the manifest its typecheck must agree with (next to pnpm-lock.yaml). */
+export const RUNTIME_MANIFEST_FILE = "runtime-manifest.json";
+
+export async function materializeShell(
+  repo: string,
+  commit: string,
+  /** The manifest of a non-legacy snapshot. The runner checks the installed dependencies against it. */
+  manifest: RuntimeManifest | null = null,
+): Promise<string> {
   assert(/^[a-f0-9]{40}$/.test(commit), "invalid_shell_commit");
   const root = await mkdtemp(join(await runnerTempRoot(repo), "morph-build-"));
 
@@ -97,6 +112,10 @@ export async function materializeShell(repo: string, commit: string): Promise<st
         .replace('  - "packages/*"', '  - "packages/config-*"'),
     );
 
+    if (manifest) {
+      await writeFile(join(root, RUNTIME_MANIFEST_FILE), JSON.stringify(manifest));
+    }
+
     return root;
   } catch (error) {
     await rm(root, { recursive: true, force: true });
@@ -126,7 +145,8 @@ export class SnapshotValidationError extends Error {
   }
 }
 
-function assertRunnable(repo: string, build: BuildRow, snapshot: Snapshot) {
+/** Returns the snapshot's runtime manifest, derived from its shell commit; null for a legacy snapshot. */
+function assertRunnable(repo: string, build: BuildRow, snapshot: Snapshot): RuntimeManifest | null {
   assert(
     snapshot.row.base_shell_commit === build.shell_commit &&
       snapshot.row.runtime_version === build.runtime_version &&
@@ -147,14 +167,34 @@ function assertRunnable(repo: string, build: BuildRow, snapshot: Snapshot) {
 
   validateFiles(snapshot.files);
   assert(sha256(snapshot.lock) === build.dependency_lock_hash, "lock_hash_mismatch");
+
+  const recorded = snapshot.row.runtime_manifest_hash ?? null;
+
+  if (recorded === null) {
+    return null;
+  }
+
+  const manifest = manifestOfCommit(repo, build.shell_commit);
+
+  assert(
+    manifestMatchesParent(manifest, {
+      baseShellCommit: snapshot.row.base_shell_commit,
+      runtimeVersion: snapshot.row.runtime_version,
+      dependencyLockHash: snapshot.row.dependency_lock_hash,
+      runtimeManifestHash: recorded,
+    }),
+    "runtime_manifest_mismatch",
+  );
+
+  return manifest;
 }
 
 async function prepareRunnerExport(repo: string, build: BuildRow, snapshot: Snapshot) {
-  assertRunnable(repo, build, snapshot);
+  const manifest = assertRunnable(repo, build, snapshot);
   const image = await traceSpan("runner_image_inspection", {}, () => runnerImage());
 
   const root = await traceSpan("shell_materialization", {}, () =>
-    materializeShell(repo, build.shell_commit),
+    materializeShell(repo, build.shell_commit, manifest),
   );
 
   let snapshotRoot: string | undefined;
@@ -315,13 +355,13 @@ export async function testInRunner(
   snapshot: Snapshot,
   tests: readonly TestFile[],
 ): Promise<TestFileResult[]> {
-  assertRunnable(repo, build, snapshot);
+  const manifest = assertRunnable(repo, build, snapshot);
   assert(tests.length > 0 && tests.length <= 12, "invalid_test_set");
 
   const image = await traceSpan("runner_image_inspection", {}, () => runnerImage());
 
   const root = await traceSpan("shell_materialization", {}, () =>
-    materializeShell(repo, build.shell_commit),
+    materializeShell(repo, build.shell_commit, manifest),
   );
 
   const staging = await runnerTempRoot(repo);

@@ -149,6 +149,35 @@ function testRecord(result) {
   };
 }
 
+// The controller derives the runtime manifest from the shell commit and puts it next to the lock. The typecheck
+// below only means something if the installed packages are exactly the ones the manifest names, so check that
+// before any user code is introduced. A legacy snapshot has no manifest file and keeps the old behaviour.
+async function checkRuntimeManifest(lockHash) {
+  let manifest;
+
+  try {
+    manifest = JSON.parse(await readFile("/work/runtime-manifest.json", "utf8"));
+  } catch (error) {
+    check(error?.code === "ENOENT", "runtime_manifest_mismatch");
+
+    return null;
+  }
+
+  check(manifest.dependencyLockHash === lockHash, "runtime_manifest_mismatch");
+  const names = Object.keys(manifest.dependencies ?? {});
+  check(names.length > 0, "runtime_manifest_mismatch");
+
+  for (const name of names) {
+    const installed = JSON.parse(
+      await readFile(join(cwd, "node_modules", name, "package.json"), "utf8"),
+    ).version;
+
+    check(installed === manifest.dependencies[name], "runtime_manifest_mismatch");
+  }
+
+  return manifest;
+}
+
 async function testPhase() {
   await replaceUserApp();
   const target = "/work/core/user-app/tests";
@@ -227,6 +256,7 @@ try {
   } else if (phase === "export") {
     const baseline = await nativeScan(platform);
     const lockHash = sha256(await readFile("/work/pnpm-lock.yaml"));
+    const runtimeManifest = await checkRuntimeManifest(lockHash);
     await replaceUserApp();
     check((await nativeScan(platform)) === baseline, "native_binary_required");
     let typecheckFailed = false;
@@ -285,6 +315,11 @@ try {
     ]);
 
     check(sha256(await readFile("/work/pnpm-lock.yaml")) === lockHash, "lock_changed_during_build");
+
+    check(
+      !runtimeManifest || runtimeManifest.runtimeVersion === config.runtimeVersion,
+      "runtime_manifest_mismatch",
+    );
 
     console.log(
       JSON.stringify({

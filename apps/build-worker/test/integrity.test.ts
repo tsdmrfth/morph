@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildEnv, publicEnv, run, sha256 } from "../src/common.ts";
 import { validateFiles } from "../src/snapshots.ts";
-import { materializeShell } from "../src/materialize.ts";
+import { materializeShell, RUNTIME_MANIFEST_FILE } from "../src/materialize.ts";
 import { easEnv, selectChannel, selectUpdate } from "../src/eas.ts";
 import type { BuildRow } from "../src/materialize.ts";
 
@@ -254,6 +254,19 @@ test("materialization reads only committed allowlisted files and refuses symlink
     root = await materializeShell(repo, commit);
     assert.equal(await readFile(join(root, "core/user-app/src/App.tsx"), "utf8"), "committed");
     await assert.rejects(readFile(join(root, ".env")));
+    // A legacy snapshot has no manifest file for the runner to check.
+    await assert.rejects(readFile(join(root, RUNTIME_MANIFEST_FILE)));
+    const withManifest = await materializeShell(repo, commit, { schemaVersion: 1 } as never);
+
+    try {
+      assert.equal(
+        await readFile(join(withManifest, RUNTIME_MANIFEST_FILE), "utf8"),
+        '{"schemaVersion":1}',
+      );
+    } finally {
+      await rm(withManifest, { recursive: true, force: true });
+    }
+
     await mkdir(join(repo, "core/shell"), { recursive: true });
     await symlink("/tmp", join(repo, "core/shell/link"));
     git("add", "core/shell");
