@@ -59,6 +59,9 @@ const files = (over: Record<string, string | undefined> = {}): ReadCommitted => 
     "apps/shell/runtime-policy.json": JSON.stringify(POLICY),
     "apps/shell/app.config.ts": CONFIG,
     "pnpm-lock.yaml": LOCK,
+    "core/user-app/package.json": JSON.stringify({
+      peerDependencies: { react: "19.3.0", "react-native": "0.88.1" },
+    }),
     ...over,
   };
 
@@ -186,4 +189,31 @@ test("manifestMatchesParent needs the recorded hash and the parent's own commit,
     manifestMatchesParent(manifest, { ...parent, baseShellCommit: "d".repeat(40) }),
     false,
   );
+});
+
+test("a policy package the user app does not declare as a peer, or declares at another version, is refused", () => {
+  const peers = (value: Record<string, string>) =>
+    files({ "core/user-app/package.json": JSON.stringify({ peerDependencies: value }) });
+
+  assert.equal(
+    code(peers({ react: "19.3.0" })),
+    "manifest_derive:user_app_peer_mismatch:react-native",
+  );
+
+  assert.equal(
+    code(peers({ react: "19.3.0", "react-native": "0.88.0" })),
+    "manifest_derive:user_app_peer_mismatch:react-native",
+  );
+
+  assert.equal(
+    code(files({ "core/user-app/package.json": "{" })),
+    "manifest_derive:user_app_package_unreadable",
+  );
+
+  assert.equal(
+    code(files({ "core/user-app/package.json": undefined })),
+    "manifest_derive:user_app_package_unreadable",
+  );
+
+  assert.equal(code(peers({ react: "19.3.0", "react-native": "0.88.1", extra: "1.0.0" })), "ok");
 });

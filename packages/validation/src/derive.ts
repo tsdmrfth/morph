@@ -8,6 +8,9 @@ export const CONFIG_PATH = "apps/shell/app.config.ts";
 
 export const LOCK_PATH = "pnpm-lock.yaml";
 
+/** The user app resolves its packages (and their types) through its own peer dependencies. */
+export const USER_APP_PACKAGE_PATH = "core/user-app/package.json";
+
 const SHELL_IMPORTER = "apps/shell";
 
 const POLICY_KEYS = [
@@ -126,6 +129,23 @@ export function deriveManifest(baseShellCommit: string, read: ReadCommitted): Ru
     }
 
     dependencies[name] = version;
+  }
+
+  // A package the policy allows but the user app does not declare cannot be resolved by the type check, and
+  // the build would fail on code the validator accepted. Refuse the shell commit instead.
+  let peers: Record<string, unknown>;
+
+  try {
+    peers =
+      JSON.parse(Buffer.from(read(USER_APP_PACKAGE_PATH)).toString("utf8")).peerDependencies ?? {};
+  } catch {
+    return fail("user_app_package_unreadable");
+  }
+
+  for (const [name, version] of Object.entries(dependencies)) {
+    if (peers[name] !== version) {
+      return fail(`user_app_peer_mismatch:${name}`);
+    }
   }
 
   return parseManifest({
