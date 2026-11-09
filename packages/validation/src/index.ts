@@ -102,7 +102,12 @@ export function validateSources(
       add(file.path, "invalid_utf8");
     }
 
-    if (/@ts-(?:ignore|nocheck)|<reference\s/i.test(text)) {
+    // Compiler and lint suppression, and inline lint configuration: the checks apply to the code as written.
+    if (
+      /@ts-(?:ignore|nocheck|expect-error)|<reference\s|\beslint-(?:disable|enable|env)|\/\*\s*(?:eslint|global|globals|exported)\s/i.test(
+        text,
+      )
+    ) {
       add(file.path, "compiler_escape");
     }
 
