@@ -107,16 +107,16 @@ yapılan değerlendirmenin ve önerilen yönün kaydıdır).
 - [ ] Eval'de etkisini ölç
 
 ### 4. Doğrulama genişletmesi
-- [ ] Tip bilgili lint + deprecation kuralları (TS derlemesi tek başına yetmez)
-- [ ] Native izin build yapılandırmasının runtime izin akışından ayrı doğrulanması
-- [ ] Sürümlü, agent'ın değiştiremediği güvenilir regresyon/native izin test paketi
+- [x] Tip bilgili lint + deprecation kuralları (TS derlemesi tek başına yetmez): `packages/config-eslint/user-app-checks.js` (`no-deprecated`, `no-floating-promises`, `no-misused-promises`, `await-thenable`, `only-throw-error`, `no-implied-eval`, `no-for-in-array`; `noInlineConfig`), runner export fazında typecheck'ten sonra çalışır, hata `lint_failed` tanılarıyla onarım döngüsüne gider. Yapılandırma shell repo'sunda; snapshot'a girmez. Doğrulayıcı ayrıca `@ts-expect-error`, `eslint-disable/enable/env` ve `/* eslint|global */` yorumlarını reddeder
+- [x] Native izin build yapılandırmasının runtime izin akışından ayrı doğrulanması: `apps/shell/regression/native-permissions.test.ts`, `app.config.ts`'te beyan edilen iOS `*UsageDescription` ve Android izinlerinin `runtime-policy.json` (manifestin kaynağı) ile birebir aynı olmasını ister. Yalnız build yapılandırması tarafıdır; izin isteme/reddetme/yeniden isteyememe akışı bölüm 6'da. Sınır: statik `app.config.ts` okunur, config plugin'lerinin eklediği izinler (kamera paketi gelince) görünmez; o zaman `expo config --type introspect` ile genişletilmeli
+- [x] Sürümlü, agent'ın değiştiremediği güvenilir regresyon/native izin test paketi: `apps/shell/regression/` (`suite.json` sürüm 1; duman testi: uygulama ekranı render olur ve kapanır; native izin testi). Runner export fazında jest ile koşar, hata `regression_failed`. Shell commit'inin parçası olduğu için snapshot onu değiştiremez (`editablePath` yalnız `src/**`)
 - [ ] Cihaz kanıtı: platform, runtime, snapshot/senaryoyla ilişkili; değişen davranış için eski sonuç geçerli sayılmaz
-- [ ] Kod ve doğrulama kurallarının/test altyapısının agent tarafından değiştirilememesi
+- [x] Kod ve doğrulama kurallarının/test altyapısının agent tarafından değiştirilememesi: eslint/jest/tsconfig/regresyon dosyaları `editablePath` dışında (testle sabit), lint ve regresyon yapılandırması shell repo'sunda, inline lint yönergeleri reddedilir ve ayrıca yok sayılır
 
 ### 5. Gözlemlenebilirlik ve devreye alma
-- [ ] Skill/plan sürümü, plan kimliği, kontrol sonuçları, süre, maliyet/token kaydı; loglarda secret/gereksiz içerik yok
+- [x] Skill/plan sürümü, plan kimliği, kontrol sonuçları, süre, maliyet/token kaydı; loglarda secret/gereksiz içerik yok: `runRecord` (`configHash`, `promptVersion`/`promptHash`, `planId` = plan hash'i, stage bayrakları, manifest hash'i, pack gösterildi mi, aşama başına başarısızlık sayıları, oturum sayısı/maliyet/token/süre) snapshot'ın `validation.json` kaydına `run` olarak girer ve `agent_run_summary` olayı yalnız sayı/hash/sabit kelime taşır; oturum maliyeti `ClaudeRunOptions.usage` ile gelir. Loglar izin listesi (allowlist) süzgecinden geçer, istek metni ve anahtarlar atılır (testli)
 - [ ] Önce yayın kapalı değerlendirme ortamı; eski/yeni akışı aynı parent ve isteklerle karşılaştır
-- [ ] Araç başına ayrı feature flag; istek başında sabitle; kapatmak doğrulama/import politikasını gevşetmesin; geri dönüşte yeni isteklerde önceki doğrulanmış akış
+- [x] Araç başına ayrı feature flag; istek başında sabitle; kapatmak doğrulama/import politikasını gevşetmesin; geri dönüşte yeni isteklerde önceki doğrulanmış akış: yardımcı araçlar `plan`, `testWriter`, `capabilityPack` (`MORPH_AGENT_CAPABILITY_PACK=1`) ayrı bayraklardır, ilk claim'de `run_stages`'e yazılır. Düzeltme: ilk claim'de hepsi kapalıysa hiçbir şey kaydedilmez ve sonraki claim'de (kayıp kira) bayrak operatörce açılmış olsa bile kapalı kalır (önceden worker'ın o anki ayarı sızıyordu). Bayrak kapalı run config'i ve hash'ini değiştirmez. `capabilityPack` kapalıyken manifest politikası aynen uygulanır (testli). Typecheck, lint, regresyon ve import politikası zorlayıcıdır, bayrağı yoktur: kapatılabilir değildir
 - [ ] Sayısal eşikleri baseline'dan sonra, kontrollü devreye almadan önce belirle
 
 ### 6. Teslim B: kamera destekli runtime (mobil altyapı işine bağlı)
@@ -261,3 +261,7 @@ yapılan değerlendirmenin ve önerilen yönün kaydıdır).
   Açık/eksik: (1) runner image yeniden build edilip gerçek container'da denenmeli; (2) `queue.integration.ts` (Docker) hâlâ
   koşulmadı; (3) manifestin `permissions` alanı politika dosyasındaki beyan, gerçek native yapılandırmayla karşılaştırması
   bölüm 4; (4) `apps/shell/__tests__/shell.test.tsx` 822 ve 825. satırlarda önceden var olan lint (boş satır) hatası verir, bu işle ilgisiz.
+- 2026-11-09: Bölüm 4 ve 5'in kod tarafı bitti (cihaz kanıtı, eval ortamında eski/yeni akış karşılaştırması ve sayısal eşikler açık). Gerçek Docker'da denendi
+  (runner image'ı yeniden build edildi, HEAD commit'iyle): temiz S0 manifest kontrolü + lint + regresyon + export'tan geçti;
+  render sırasında hata atan uygulama `regression_failed` ile reddedildi; tip hatası `typecheck_failed` ile reddedildi.
+  Kısa notlar: runner her doğrulamada baştan `pnpm install` yaptığı için bir doğrulama yaklaşık 1,5-2 dk sürer; `queue.integration.ts` hâlâ koşulmadı.

@@ -249,3 +249,51 @@ test("without the clarify opt-in an unsure plan fails the request instead of pau
     await rm(out, { recursive: true, force: true });
   }
 });
+
+test("flags are pinned at the first claim: a flag turned on later does not reach a request that started without it", async () => {
+  const service = seed(false);
+  const out = await mkdtemp(join(tmpdir(), "morph-flow-"));
+  let planned = 0;
+  let edits = 0;
+
+  const options = (stages: Record<string, boolean>) => ({
+    repo,
+    outputRoot: out,
+    publicEnv: {},
+    head: async () => ({ group: "group", branch: "production" }),
+    stages,
+    plan: async () => {
+      planned++;
+
+      return plan();
+    },
+    edit: async () => {
+      edits++;
+      throw new Error("stop here");
+    },
+  });
+
+  try {
+    // First claim with everything off: nothing is saved, and the run goes straight to coding.
+    await assert.rejects(consumeAgentJob(service.client, "worker", options({}) as never));
+    assert.equal(service.rows.get("agent_request_stages"), undefined);
+
+    // The request is claimed again (lost lease) after an operator switched the plan stage and the pack on.
+    service.rows.get("agent_requests")![0]!.status = "queued";
+    service.attempt = 2;
+
+    await assert.rejects(
+      consumeAgentJob(
+        service.client,
+        "worker",
+        options({ plan: true, capabilityPack: true }) as never,
+      ),
+    );
+
+    assert.equal(planned, 0, "the plan stage stayed off");
+    assert.equal(edits, 2, "coding ran both times without the stages");
+  } finally {
+    await unlock(out);
+    await rm(out, { recursive: true, force: true });
+  }
+});
