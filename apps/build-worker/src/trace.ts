@@ -277,7 +277,7 @@ function metadata(fields: Fields): Fields {
         .filter(
           (code) =>
             typeof code === "string" &&
-            /^(TS\d{3,6}|ERR_PNPM_[A-Z_]+|docker_unavailable|disk_full|permission_denied)$/.test(
+            /^(TS\d{3,6}|@typescript-eslint\/[a-z-]{1,40}|ERR_PNPM_[A-Z_]+|docker_unavailable|disk_full|permission_denied)$/.test(
               code,
             ),
         )

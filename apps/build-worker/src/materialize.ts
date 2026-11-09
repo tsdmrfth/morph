@@ -252,9 +252,18 @@ async function prepareRunnerExport(repo: string, build: BuildRow, snapshot: Snap
 
       const result = JSON.parse(raw);
 
-      if (result?.error === "typecheck_failed" && typeof result.diagnostics === "string") {
+      if (
+        ["typecheck_failed", "lint_failed", "regression_failed"].includes(result?.error) &&
+        typeof result.diagnostics === "string"
+      ) {
+        // Only compiler codes and lint rule names are recorded; the text itself can quote source.
         trace("compiler_diagnostics", {
-          diagnostics: [...new Set(result.diagnostics.match(/\bTS\d{3,6}\b/g) ?? [])],
+          stage: result.error,
+          diagnostics: [
+            ...new Set(
+              result.diagnostics.match(/\bTS\d{3,6}\b|@typescript-eslint\/[a-z-]{1,40}/g) ?? [],
+            ),
+          ],
           outcome: "failed",
         });
 

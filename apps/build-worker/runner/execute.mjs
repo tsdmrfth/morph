@@ -178,26 +178,17 @@ async function checkRuntimeManifest(lockHash) {
   return manifest;
 }
 
-async function testPhase() {
-  await replaceUserApp();
-  const target = "/work/core/user-app/tests";
-  await mkdir(target, { recursive: true });
-
-  for (const entry of await readdir("/tests")) {
-    check(TEST_FILE.test(entry), "invalid_test_file");
-    await cp(join("/tests", entry), join(target, entry));
-  }
-
+// Run from the shell project so its jest-expo preset and dependencies resolve; the given directory is the only
+// root, and the few packages the candidate's imports reach are mapped to the shell's installed copies.
+async function runJest(rootDirectory, testMatch) {
   const shell = join(root, "apps/shell/node_modules");
 
-  // Run from the shell project so its jest-expo preset and dependencies resolve; the tests are the only
-  // root, and the few packages the candidate's imports reach are mapped to the shell's installed copies.
   const config = {
     watchman: false,
     rootDir: join(root, "apps/shell"),
-    roots: [join(root, "core/user-app/tests")],
+    roots: [rootDirectory],
     preset: "jest-expo",
-    testMatch: ["**/tests/*.test.tsx"],
+    testMatch,
     moduleNameMapper: {
       "^react$": join(shell, "react"),
       "^react-native$": join(shell, "react-native"),
@@ -209,8 +200,9 @@ async function testPhase() {
 
   await writeFile("/work/jest.config.json", JSON.stringify(config));
   const output = "/work/jest-result.json";
+  await rm(output, { force: true });
 
-  // Output is discarded; the --json file is the only channel and is reduced to the record above.
+  // Output is discarded; the --json file is the only channel and is reduced to fixed records by the callers.
   spawnSync(
     process.execPath,
     [
@@ -230,17 +222,95 @@ async function testPhase() {
     },
   );
 
-  let parsed;
-
   try {
-    parsed = JSON.parse(await readFile(output, "utf8"));
+    const parsed = JSON.parse(await readFile(output, "utf8"));
+
+    return Array.isArray(parsed.testResults) ? parsed.testResults : [];
   } catch {
+    return null;
+  }
+}
+
+async function testPhase() {
+  await replaceUserApp();
+  const target = "/work/core/user-app/tests";
+  await mkdir(target, { recursive: true });
+
+  for (const entry of await readdir("/tests")) {
+    check(TEST_FILE.test(entry), "invalid_test_file");
+    await cp(join("/tests", entry), join(target, entry));
+  }
+
+  const results = await runJest(join(root, "core/user-app/tests"), ["**/tests/*.test.tsx"]);
+
+  if (!results) {
     return { error: "tests_not_run" };
   }
 
-  const results = Array.isArray(parsed.testResults) ? parsed.testResults : [];
-
   return { files: results.map(testRecord).filter((item) => TEST_FILE.test(item.path.slice(6))) };
+}
+
+// Type-aware lint with the shell's own config (never the candidate's). Messages can quote source, so like the
+// compiler output they are bounded diagnostics for the repair loop and nothing else.
+function lintCandidate() {
+  const cwdUserApp = join(root, "core/user-app");
+
+  const lint = spawnSync(
+    process.execPath,
+    [
+      join(cwdUserApp, "node_modules/eslint/bin/eslint.js"),
+      "--config",
+      join(root, "packages/config-eslint/user-app-checks.js"),
+      "--format",
+      "json",
+      "src",
+    ],
+    {
+      cwd: cwdUserApp,
+      env: process.env,
+      timeout: 120_000,
+      maxBuffer: 4 * 1024 * 1024,
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
+
+  check(!lint.error && (lint.status === 0 || lint.status === 1), "lint_process_failed");
+  const files = JSON.parse(lint.stdout.toString());
+  check(Array.isArray(files), "lint_process_failed");
+  const lines = [];
+
+  for (const file of files) {
+    for (const message of file.messages ?? []) {
+      if (message.severity === 2) {
+        lines.push(
+          `${String(file.filePath).replace(cwdUserApp + "/", "")}:${message.line}:${message.column} ${message.ruleId} ${plain(message.message).slice(0, 300)}`,
+        );
+      }
+    }
+  }
+
+  return lines.length ? lines.join("\n").slice(0, 8000) : null;
+}
+
+// The versioned regression suite from the shell commit. A suite that did not run, ran nothing, or skipped
+// anything is a failure, exactly as for the agent's own tests.
+async function regressionSuite() {
+  const results = await runJest(join(root, "apps/shell/regression"), [
+    "**/regression/*.test.{ts,tsx}",
+  ]);
+
+  if (!results || results.length === 0) {
+    return "regression suite did not run";
+  }
+
+  const failed = results.map(testRecord).filter((item) => item.status !== "passed");
+
+  return failed.length
+    ? failed
+        .map((item) => `${item.path.slice(6)}: ${item.message}`)
+        .join("\n")
+        .slice(0, 8000)
+    : null;
 }
 
 try {
@@ -291,6 +361,21 @@ try {
     }
 
     if (typecheckFailed) {
+      process.exit(0);
+    }
+
+    // Cheapest first: a lint failure should not wait for the jest run.
+    const lintFailure = lintCandidate();
+
+    if (lintFailure) {
+      console.log(JSON.stringify({ error: "lint_failed", diagnostics: lintFailure }));
+      process.exit(0);
+    }
+
+    const regressionFailure = await regressionSuite();
+
+    if (regressionFailure) {
+      console.log(JSON.stringify({ error: "regression_failed", diagnostics: regressionFailure }));
       process.exit(0);
     }
 
