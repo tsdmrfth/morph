@@ -1,4 +1,9 @@
-import { validateSources, type Source } from "@morph/validation";
+import {
+  validateSources,
+  verifyCapabilityPack,
+  type CapabilityPack,
+  type Source,
+} from "@morph/validation";
 import { createHash } from "node:crypto";
 import { Workspace } from "./workspace.ts";
 import { sealSnapshot, verifyParent, type ParentSnapshot } from "./snapshot.ts";
@@ -56,6 +61,8 @@ export interface AgentTask {
   parent: ParentSnapshot;
   request: string;
   contract: Buffer;
+  /** Read-only reference for the parent's runtime; only valid together with, and for, its manifest. */
+  pack?: CapabilityPack;
   outputRoot: string;
   edit(
     workspace: Workspace,
@@ -125,6 +132,14 @@ const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, 
 export async function generateSnapshot(task: AgentTask) {
   verifyParent(task.parent);
 
+  if (task.pack) {
+    if (!task.parent.runtimeManifest) {
+      throw new Error("agent_pack_without_manifest");
+    }
+
+    verifyCapabilityPack(task.pack, task.parent.runtimeManifest);
+  }
+
   if (!task.request.trim() || task.request.length > 4000) {
     throw new Error("invalid_request");
   }
@@ -142,7 +157,7 @@ export async function generateSnapshot(task: AgentTask) {
     throw new Error("agent_test_writer_unavailable");
   }
 
-  const workspace = await Workspace.create(task.parent.files, task.contract);
+  const workspace = await Workspace.create(task.parent.files, task.contract, task.pack);
   const budget = task.budget ?? new Budget();
   const sleep = task.sleep ?? wait;
   const attempts: Attempt[] = [];

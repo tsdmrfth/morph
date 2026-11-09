@@ -178,3 +178,92 @@ test("the S0 inventory and the worker derive the same manifest from the same com
   assert.deepEqual(inventoryOf.runtimeManifest, derived);
   assert.equal(derived.baseShellCommit, commit);
 });
+
+test("the pack is readable and listable inside the workspace but cannot be written or escaped", async () => {
+  const { buildCapabilityPack } = await import("@morph/validation");
+  const { readFileSync } = await import("node:fs");
+  const { Workspace } = await import("../src/workspace.ts");
+  const { codeSystemPrompt } = await import("../src/profiles.ts");
+
+  const camera = manifest();
+  const pack = buildCapabilityPack(camera, (path) => readFileSync(join(repo, path)));
+  // buildCapabilityPack ties the pack to the manifest it was given; the shell's own manifest is the real pairing.
+  const workspace = await Workspace.create(files, Buffer.from("contract"), pack);
+
+  try {
+    assert.deepEqual(await workspace.listDir("shell-api/pack"), [
+      "NOTES.md",
+      "examples",
+      "pack.json",
+      "runtime.json",
+      "types",
+    ]);
+
+    assert.ok((await workspace.listDir("shell-api/pack/examples")).includes("counter.tsx"));
+    assert.match(await workspace.readFile("shell-api/pack/NOTES.md"), /read-only/);
+
+    assert.equal(
+      JSON.parse(await workspace.readFile("shell-api/pack/runtime.json")).runtimeVersion,
+      "test",
+    );
+
+    await assert.rejects(workspace.readFile("shell-api/pack/missing.md"));
+    await assert.rejects(workspace.listDir("shell-api/pack/missing"));
+    await assert.rejects(workspace.writeFile("shell-api/pack/NOTES.md", "x"), /protected_file/);
+    await assert.rejects(workspace.writeFile("user-app/src/../../shell-api/pack/x.md", "x"));
+
+    // The source listing the controller collects never includes the pack.
+    assert.deepEqual(
+      (await workspace.collect()).map((file) => file.path),
+      ["package.json", "src/App.tsx"],
+    );
+  } finally {
+    await workspace.dispose();
+  }
+
+  // Without a pack the paths do not exist, and the prompt only mentions the pack for a manifest parent.
+  const bare = await Workspace.create(files, Buffer.from("contract"));
+
+  try {
+    await assert.rejects(bare.listDir("shell-api/pack"));
+  } finally {
+    await bare.dispose();
+  }
+
+  assert.match(codeSystemPrompt(camera), /shell-api\/pack\//);
+  assert.doesNotMatch(codeSystemPrompt(null), /shell-api\/pack\//);
+});
+
+test("a pack for another runtime, or without a manifest, stops the run before any session", async () => {
+  const { buildCapabilityPack } = await import("@morph/validation");
+  const { readFileSync } = await import("node:fs");
+  const out = await mkdtemp(join(tmpdir(), "morph-output-"));
+  const pack = buildCapabilityPack(manifest(), (path) => readFileSync(join(repo, path)));
+
+  const run = (parent: ParentSnapshot, withPack = pack) =>
+    generateSnapshot({
+      parent,
+      pack: withPack,
+      contract: Buffer.from("contract"),
+      request: "x",
+      outputRoot: out,
+      edit: async () => {
+        throw new Error("must not start");
+      },
+      validate: async () => ({}),
+    });
+
+  try {
+    await assert.rejects(run(parentOf(null)), /agent_pack_without_manifest/);
+
+    await assert.rejects(
+      run(parentOf(manifest({ runtimeVersion: "test" })), {
+        ...pack,
+        manifestHash: "0".repeat(64),
+      }),
+      /capability_pack:manifest_mismatch/,
+    );
+  } finally {
+    await rm(out, { recursive: true, force: true });
+  }
+});

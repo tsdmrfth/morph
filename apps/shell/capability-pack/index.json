@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "files": [
+    "NOTES.md",
+    "examples/counter.tsx",
+    "examples/checklist.tsx",
+    "examples/toggle-settings.tsx"
+  ]
+}

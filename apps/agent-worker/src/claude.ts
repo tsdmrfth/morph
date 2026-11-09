@@ -68,13 +68,13 @@ export function claudeOptions(
     tools: [
       tool(
         "list_dir",
-        "List a directory inside user-app/",
+        "List a directory inside user-app/ or the read-only shell-api/pack/",
         { path: z.string().max(240) },
         ({ path }) => guarded("list_dir", path, 0, () => workspace.listDir(path)),
       ),
       tool(
         "read_file",
-        "Read user-app/ or shell-api/index.d.ts",
+        "Read user-app/, shell-api/index.d.ts or the read-only shell-api/pack/",
         { path: z.string().max(240) },
         ({ path }) => guarded("read_file", path, 0, () => workspace.readFile(path)),
       ),

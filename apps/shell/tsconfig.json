@@ -2,17 +2,8 @@
   "extends": "@morph/config-typescript/base.json",
   "compilerOptions": {
     "jsx": "react-jsx",
-    "lib": [
-      "ES2022",
-      "DOM"
-    ],
-    "types": [
-      "react",
-      "node"
-    ]
+    "lib": ["ES2022", "DOM"],
+    "types": ["react", "node"]
   },
-  "include": [
-    "src",
-    "app.config.ts"
-  ]
+  "include": ["src", "app.config.ts", "capability-pack/examples"]
 }

@@ -25,7 +25,7 @@ Only user-app/src/ .ts/.tsx/.json files are writable. Keep the complete parent a
 Read user-app/src/App.tsx before editing. There is no shell source, shell executable or command tool here.
 shell-api/index.d.ts is a READ-ONLY proposed v1 contract. This parent shell is legacy v0: NO adapters or props
 are supplied. Do not import @morph/shell-api or require FeatureProps for this parent. Use React local state.
-${importRule(manifest)} No new dependencies, native modules, network,
+${importRule(manifest)}${manifest ? " shell-api/pack/ holds read-only notes, types and working examples for this exact runtime; read NOTES.md first." : ""} No new dependencies, native modules, network,
 filesystem, process access, dynamic imports, eval, compiler suppression, or shell configuration changes.
 The existing EXPO_PUBLIC_MORPH_TEST_CRASH fixture may remain. Never claim validation passed yourself;
 the controller will run static checks, typecheck and Expo export in its isolated offline runner.

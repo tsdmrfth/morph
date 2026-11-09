@@ -8,13 +8,18 @@ import {
   startHeartbeat,
   type Client,
 } from "../../build-worker/src/common.ts";
-import { loadSnapshot, manifestOfCommit, storeChild } from "../../build-worker/src/snapshots.ts";
+import {
+  gitBlob,
+  loadSnapshot,
+  manifestOfCommit,
+  storeChild,
+} from "../../build-worker/src/snapshots.ts";
 import {
   testInRunner,
   validateInRunner,
   SnapshotValidationError,
 } from "../../build-worker/src/materialize.ts";
-import type { Source } from "@morph/validation";
+import { buildCapabilityPack, type Source } from "@morph/validation";
 import {
   generateSnapshot,
   recordedValidation,
@@ -194,6 +199,13 @@ async function processAgentJobInner(
       lock: stored.lock,
     };
 
+    // The pack is built from the same commit as the manifest and carries its hash; it is read-only reference.
+    const pack = parent.runtimeManifest
+      ? buildCapabilityPack(parent.runtimeManifest, (path) =>
+          gitBlob(options.repo, parent.baseShellCommit, path),
+        )
+      : undefined;
+
     // Flags are pinned by the first claim. A later claim (reclaim or an answered question) reads them back
     // instead of the worker's current settings. A first flag-off claim makes no extra calls.
     const saved = job.attempt > 1 ? await loadStages(client, claimed.id) : undefined;
@@ -254,6 +266,7 @@ async function processAgentJobInner(
       request: request.request_text,
       outputRoot: options.outputRoot,
       contract: await readFile(join(options.repo, "packages/shell-api/src/index.d.ts")),
+      pack,
       edit: options.edit,
       plan: options.plan,
       testWriter: options.testWriter,
