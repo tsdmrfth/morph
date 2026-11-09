@@ -100,10 +100,10 @@ yapılan değerlendirmenin ve önerilen yönün kaydıdır).
 - [x] Manifest doğrulayıcısı için olumlu/olumsuz fixture'lar
 
 ### 3. Ponytail
-- [ ] Kaynak, sürüm/commit, lisans, dosya özetlerini kaydet (Revpact kurulumu başlangıç referansı)
-- [ ] Sabit içerik `code` profilinin prompt'una sürüm kaydıyla eklenir; onarım oturumları aynı sürümü alır
-- [ ] Kısalık için izin akışı, hata yönetimi, erişilebilirlik, doğrulama çıkarılamaz
-- [ ] Çalışma anında içerik hash doğrulaması
+- [x] Kaynak, sürüm/commit, lisans, dosya özetlerini kaydet: `apps/agent-worker/vendor/ponytail/manifest.json` (kaynak `github.com/DietrichGebert/ponytail`, commit `96608e07…`, MIT, `SKILL.md` ve `LICENSE` sha256). Metin upstream'den bayt bayt aynen alındı ve doğrulandı; yalnız `skills/ponytail/SKILL.md` kullanılır, hook/oturum modu/diğer skill'ler kurulmadı
+- [x] Sabit içerik `code` profilinin prompt'una eklenir (`ponytail` stage bayrağı, `MORPH_AGENT_PONYTAIL=1`, varsayılan kapalı, istek başına sabitlenir); sürüm commit+hash olarak run kaydında ve `promptHash`/`configHash` içinde; onarım oturumları aynı metni alır (uçtan uca test)
+- [x] Kısalık için izin akışı, hata yönetimi, erişilebilirlik, doğrulama çıkarılamaz: skill metninin önündeki Morph sarmalayıcısı (`src/ponytail.ts`) bunu söyler, Morph sınırları skill'in önündedir, seviye `full`'e sabittir, skill'deki seviye değiştirme/durdurma ve test ekleme kısımları bu worker'da geçersizdir. Metin garantisi bir kural değil prompt'tur; asıl zorlama validator, tip denetimi, lint ve regresyon paketidir
+- [x] Çalışma anında içerik hash doğrulaması: `loadPonytail` hash'i kodda sabit değerle karşılaştırır, uyuşmazlıkta `ponytail_hash_mismatch`/`ponytail_license_mismatch` ile run başlamadan durur
 - [ ] Eval'de etkisini ölç
 
 ### 4. Doğrulama genişletmesi
@@ -265,3 +265,4 @@ yapılan değerlendirmenin ve önerilen yönün kaydıdır).
   (runner image'ı yeniden build edildi, HEAD commit'iyle): temiz S0 manifest kontrolü + lint + regresyon + export'tan geçti;
   render sırasında hata atan uygulama `regression_failed` ile reddedildi; tip hatası `typecheck_failed` ile reddedildi.
   Kısa notlar: runner her doğrulamada baştan `pnpm install` yaptığı için bir doğrulama yaklaşık 1,5-2 dk sürer; `queue.integration.ts` hâlâ koşulmadı.
+- 2026-11-10: Bölüm 3 kodu bitti. Kaynak ve sürüm planda verilen upstream adresinden çıkarıldı (Revpact yalnız kullanıcının başka bir projesi, bağımlılık değil); upstream'deki `skills/ponytail/SKILL.md` ve `LICENSE` ile `96608e07…` commit'inde birebir eşleşme doğrulandı. Açık: etkisinin eval'de ölçülmesi (Oturum 2).
