@@ -13,6 +13,7 @@ import { Budget } from "./budget.ts";
 import type { SessionUsage } from "./claude.ts";
 import { FeedbackLog } from "./feedback.ts";
 import { compileSignature, escalate, MODELS } from "./routing.ts";
+import { loadPonytail } from "./ponytail.ts";
 import { codeProfile, PLAN_PROFILE, TEST_PROFILE, type StageProfile } from "./profiles.ts";
 import { createRunConfig, type RunConfig, type StageFlags } from "./runconfig.ts";
 import {
@@ -210,7 +211,9 @@ export async function generateSnapshot(task: AgentTask) {
   const attempts: Attempt[] = [];
   const feedback = new FeedbackLog();
   const metrics = new RunMetrics();
-  const profile = codeProfile(task.parent.runtimeManifest, Boolean(pack)); // The coding stage; the others pick their own profile.
+  // Loaded once, hash-checked, and used for every session of the run, so repair attempts get the same text.
+  const ponytail = task.stages?.ponytail ? loadPonytail() : undefined;
+  const profile = codeProfile(task.parent.runtimeManifest, Boolean(pack), ponytail?.text); // The coding stage; the others pick their own profile.
 
   // Pinned once, before the first session. Repair attempts read it but nothing can change it.
   const runConfig = createRunConfig({
@@ -441,6 +444,7 @@ export async function generateSnapshot(task: AgentTask) {
         metrics: metrics.summary(),
         runtimeManifestHash: task.parent.runtimeManifestHash ?? null,
         packShown: Boolean(pack),
+        ponytail: ponytail ? { commit: ponytail.commit, sha256: ponytail.sha256 } : null,
       });
 
       trace("agent_run_summary", {
@@ -898,6 +902,7 @@ export function runRecord(input: {
   metrics: ReturnType<RunMetrics["summary"]>;
   runtimeManifestHash: string | null;
   packShown: boolean;
+  ponytail?: { commit: string; sha256: string } | null;
 }) {
   // Check outcomes per stage: how often each failed before the run passed.
   const failures: Record<string, number> = {};
@@ -917,6 +922,7 @@ export function runRecord(input: {
     planId: input.plan ? sha256(JSON.stringify(input.plan)) : null,
     runtimeManifestHash: input.runtimeManifestHash,
     capabilityPack: input.packShown,
+    ponytail: input.ponytail ?? null,
     checks: { attempts: input.attempts.length, failures },
     usage: input.metrics,
   };

@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { manifestHash, type RuntimeManifest } from "@morph/validation";
 import { storeChild, manifestOfCommit } from "../../build-worker/src/snapshots.ts";
 import { prepareS0 } from "../../../scripts/prepare-s0.mjs";
-import { generateSnapshot } from "../src/workflow.ts";
+import { generateSnapshot, RepairableValidationError } from "../src/workflow.ts";
 import {
   hash,
   inventory,
@@ -326,6 +326,69 @@ test("the pack flag only decides what the agent is shown; the manifest policy ho
     assert.match(prompts.at(-1)!, /shell-api\/pack\//);
     assert.match(reads.at(-1)!, /read-only/);
     await assert.rejects(run(parentOf(modern), maps, { capabilityPack: true }));
+  } finally {
+    for (const root of sealed) {
+      for (const path of [root, join(root, "source"), join(root, "source/src")]) {
+        await chmod(path, 0o700);
+      }
+    }
+
+    await rm(out, { recursive: true, force: true });
+  }
+});
+
+test("the Ponytail flag puts the pinned skill in every session of the run, repairs included, and leaves it out otherwise", async () => {
+  const out = await mkdtemp(join(tmpdir(), "morph-output-"));
+  const modern = manifest();
+  const sealed: string[] = [];
+  let prompts: string[] = [];
+
+  const run = async (stages?: { ponytail: boolean }) => {
+    prompts = [];
+    let validations = 0;
+
+    const result = await generateSnapshot({
+      parent: parentOf(modern),
+      stages,
+      contract: Buffer.from("contract"),
+      request: "x",
+      outputRoot: out,
+      maxAttempts: 2,
+      edit: async (workspace, _model, _prompt, _report, session) => {
+        prompts.push(session?.profile.systemPrompt ?? "");
+
+        await workspace.writeFile(
+          "user-app/src/App.tsx",
+          "export default function App() { return null; }",
+        );
+      },
+      validate: async () => {
+        validations++;
+
+        if (validations === 1) {
+          throw new RepairableValidationError("typecheck_failed");
+        }
+
+        return { exported: true };
+      },
+    });
+
+    sealed.push(result.root);
+
+    return result;
+  };
+
+  try {
+    await run();
+    assert.equal(prompts.length, 2);
+    assert.ok(prompts.every((prompt) => !prompt.includes("Ponytail")));
+
+    const on = await run({ ponytail: true });
+
+    assert.equal(prompts.length, 2, "the first attempt failed validation and a repair ran");
+    assert.ok(prompts.every((prompt) => prompt.includes("# Ponytail")));
+    assert.equal(prompts[0], prompts[1], "the repair session got the same text");
+    assert.equal(on.run.ponytail?.commit, "96608e078b2d5ea607c5c3b8b5a54d1c1fba6846");
   } finally {
     for (const root of sealed) {
       for (const path of [root, join(root, "source"), join(root, "source/src")]) {

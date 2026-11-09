@@ -1,0 +1,18 @@
+{
+  "name": "ponytail",
+  "source": "https://github.com/DietrichGebert/ponytail",
+  "commit": "96608e078b2d5ea607c5c3b8b5a54d1c1fba6846",
+  "commitDate": "2026-10-29T11:59:31Z",
+  "license": "MIT",
+  "files": {
+    "SKILL.md": {
+      "upstreamPath": "skills/ponytail/SKILL.md",
+      "sha256": "9badd22a32e19cb884e46dfa8d3aae82bb81dfa5484105b8b4f0262df823a509"
+    },
+    "LICENSE": {
+      "upstreamPath": "LICENSE",
+      "sha256": "fb1bc6909ac3ef82d5c22106e32ef682b0cff66788fa915fb9b53b15c9d2f3ab"
+    }
+  },
+  "usage": "Only skills/ponytail/SKILL.md is used. Hooks, session mode management and the other skills are not installed. The text is vendored unchanged; Morph's adaptation is the wrapper in src/ponytail.ts."
+}

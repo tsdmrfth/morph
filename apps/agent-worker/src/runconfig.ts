@@ -19,6 +19,8 @@ export interface StageFlags {
    * absent flag leaves the run config (and its hash) exactly as it was before the flag existed.
    */
   capabilityPack?: boolean;
+  /** Adds the pinned Ponytail skill to the coding prompt. Same rule: absent means off and changes nothing. */
+  ponytail?: boolean;
 }
 
 export const DEFAULT_STAGE_FLAGS: Readonly<StageFlags> = Object.freeze({
@@ -109,6 +111,7 @@ export function createRunConfig(input: RunConfigInput): Readonly<RunConfig> {
       plan: input.stages?.plan ?? DEFAULT_STAGE_FLAGS.plan,
       testWriter: input.stages?.testWriter ?? DEFAULT_STAGE_FLAGS.testWriter,
       ...(input.stages?.capabilityPack ? { capabilityPack: true } : {}),
+      ...(input.stages?.ponytail ? { ponytail: true } : {}),
     },
     budget: {
       totalMs: input.totalMs,

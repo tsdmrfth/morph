@@ -90,7 +90,7 @@ export function failureCodeFor(error: unknown): string {
 }
 
 const anyStage = (stages: AgentTask["stages"]) =>
-  Boolean(stages?.plan || stages?.testWriter || stages?.capabilityPack);
+  Boolean(stages?.plan || stages?.testWriter || stages?.capabilityPack || stages?.ponytail);
 
 export async function consumeAgentJob(client: Client, workerId: string, options: ConsumerOptions) {
   const job = result(await client.rpc("claim_agent_job", { p_worker_id: workerId }))?.[0];

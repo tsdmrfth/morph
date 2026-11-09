@@ -142,6 +142,8 @@ try {
         testWriter: env.MORPH_AGENT_TEST_WRITER === "1",
         // Shows the agent the read-only capability pack. Import and native policy is enforced either way.
         capabilityPack: env.MORPH_AGENT_CAPABILITY_PACK === "1",
+        // Adds the pinned Ponytail skill (apps/agent-worker/vendor/ponytail) to the coding prompt.
+        ponytail: env.MORPH_AGENT_PONYTAIL === "1",
       },
     };
 
