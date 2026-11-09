@@ -226,3 +226,29 @@ test("a successful session hands back the final result text", async () => {
 
   assert.equal(text, '{"schemaVersion":1}');
 });
+
+test("the coding prompt takes its import rule from the parent's manifest, legacy text unchanged", async () => {
+  const { codeProfile } = await import("../src/profiles.ts");
+
+  const manifest = {
+    schemaVersion: 1 as const,
+    baseShellCommit: "a".repeat(40),
+    runtimeVersion: "v2",
+    dependencyLockHash: "b".repeat(64),
+    platforms: ["ios" as const],
+    dependencies: { react: "19.3.0", "react-native": "0.88.1", "expo-camera": "17.0.8" },
+    nativeModules: ["expo-camera"],
+    permissions: { ios: ["NSCameraUsageDescription"], android: [] },
+    allowedImports: ["react", "react-native", "react/jsx-runtime", "expo-camera"],
+    typeOnlyImports: [],
+  };
+
+  assert.equal(codeProfile().systemPrompt, SYSTEM_PROMPT);
+  assert.equal(codeProfile(null).systemPrompt, SYSTEM_PROMPT);
+
+  assert.ok(
+    codeProfile(manifest).systemPrompt.includes("Imports: react, react-native, expo-camera,"),
+  );
+
+  assert.ok(!SYSTEM_PROMPT.includes("expo-camera"));
+});

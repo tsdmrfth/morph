@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { chmod, mkdir, open, readFile, readdir, lstat, rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
-import { sourcePath, type Source } from "@morph/validation";
+import { sourcePath, type RuntimeManifest, type Source } from "@morph/validation";
 
 export const hash = (bytes: string | Uint8Array) =>
   createHash("sha256").update(bytes).digest("hex");
@@ -15,6 +15,8 @@ export interface ParentSnapshot {
   sourceManifestHash: string;
   files: Source[];
   lock: Buffer;
+  /** Loaded from the shell commit, never from the workspace. Absent for a legacy parent: legacy import policy. */
+  runtimeManifest?: RuntimeManifest | null;
 }
 
 export interface SnapshotManifest {

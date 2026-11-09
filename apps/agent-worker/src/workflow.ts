@@ -7,7 +7,7 @@ import { failureKindOf, type FailureKind } from "./failures.ts";
 import { Budget } from "./budget.ts";
 import { FeedbackLog } from "./feedback.ts";
 import { compileSignature, escalate, MODELS } from "./routing.ts";
-import { CODE_PROFILE, PLAN_PROFILE, TEST_PROFILE, type StageProfile } from "./profiles.ts";
+import { codeProfile, PLAN_PROFILE, TEST_PROFILE, type StageProfile } from "./profiles.ts";
 import { createRunConfig, type RunConfig, type StageFlags } from "./runconfig.ts";
 import {
   PlanDependencyError,
@@ -147,7 +147,7 @@ export async function generateSnapshot(task: AgentTask) {
   const sleep = task.sleep ?? wait;
   const attempts: Attempt[] = [];
   const feedback = new FeedbackLog();
-  const profile = CODE_PROFILE; // The coding stage; the others pick their own profile.
+  const profile = codeProfile(task.parent.runtimeManifest); // The coding stage; the others pick their own profile.
 
   // Pinned once, before the first session. Repair attempts read it but nothing can change it.
   const runConfig = createRunConfig({
@@ -280,7 +280,7 @@ export async function generateSnapshot(task: AgentTask) {
       alive();
       const files = await workspace.collect(); // New detached bytes; SDK is closed before validation.
       await task.report?.("static_check");
-      const issues = validateSources(files, task.parent.files);
+      const issues = validateSources(files, task.parent.files, false, task.parent.runtimeManifest);
 
       trace("static_validation_result", {
         files: files.length,

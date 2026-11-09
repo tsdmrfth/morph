@@ -1,4 +1,7 @@
 import ts from "typescript";
+import { importPolicy, type RuntimeManifest } from "./manifest.ts";
+
+export * from "./manifest.ts";
 
 export const MAX_FILE_BYTES = 512 * 1024;
 
@@ -38,7 +41,14 @@ export function editablePath(path: string): boolean {
 const REFLECTION_NAMES = new Set(["constructor", "prototype", "__proto__"]);
 
 /** Conservative source policy, not a JavaScript security sandbox. Execution stays in Docker. */
-export function validateSources(files: Source[], baseline: Source[], shellApi = false): Issue[] {
+export function validateSources(
+  files: Source[],
+  baseline: Source[],
+  shellApi = false,
+  /** The parent's runtime manifest. Without one the legacy React / React Native policy applies. */
+  manifest?: RuntimeManifest | null,
+): Issue[] {
+  const policy = importPolicy(manifest);
   const issues: Issue[] = [];
   const add = (path: string, code: string) => issues.push({ path, code });
   const paths = new Set<string>();
@@ -101,12 +111,16 @@ export function validateSources(files: Source[], baseline: Source[], shellApi = 
     );
 
     function moduleAllowed(name: string, typeOnly: boolean) {
-      if (["react", "react-native", "react/jsx-runtime"].includes(name)) {
+      if (policy.value.has(name)) {
         return true;
       }
 
       if (name === "@morph/shell-api") {
         return shellApi && typeOnly;
+      }
+
+      if (policy.typeOnly.has(name)) {
+        return typeOnly;
       }
 
       if (!name.startsWith("./") && !name.startsWith("../")) {
