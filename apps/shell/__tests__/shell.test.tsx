@@ -819,9 +819,11 @@ test("an answer refused because the channel is busy keeps the question open and 
 
   await act(async () => tree.root.findByProps({ testID: "request-submit" }).props.onPress());
   expect(renderedText(tree)).toContain("Another change is being worked on");
+
   expect(
     tree.root.findAllByProps({ accessibilityLabel: "Answer to Morph" }).length,
   ).toBeGreaterThan(0);
+
   await act(async () => tree.unmount());
   await AsyncStorage.clear();
 });
