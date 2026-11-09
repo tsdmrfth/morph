@@ -9,8 +9,10 @@ declare p public.app_snapshots;
 begin
   if new.parent_snapshot_id is not null then
     select * into strict p from public.app_snapshots where id = new.parent_snapshot_id and status = 'valid';
-    if (new.user_id, new.base_shell_commit, new.runtime_version, new.dependency_lock_hash)
-      is distinct from (p.user_id, p.base_shell_commit, p.runtime_version, p.dependency_lock_hash)
+    if (new.user_id, new.base_shell_commit, new.runtime_version, new.dependency_lock_hash,
+        new.runtime_manifest_hash)
+      is distinct from (p.user_id, p.base_shell_commit, p.runtime_version, p.dependency_lock_hash,
+        p.runtime_manifest_hash)
       or new.snapshot_manifest_hash is null then raise exception 'snapshot_parent_mismatch'; end if;
   end if;
   return new;

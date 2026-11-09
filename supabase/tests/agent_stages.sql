@@ -196,6 +196,37 @@ begin
   perform public.enqueue_agent_request(u1,'30000000-0000-4000-8000-000000000001','r','ios','after');
 end $$;
 
+-- N: runtime manifest hash on snapshots (null = legacy parent)
+do $$
+declare j public.jobs; u1 uuid := '00000000-0000-4000-8000-000000000001'; h text := repeat('a',64);
+begin
+  -- the column accepts only a sha256 hex string, and it cannot be changed after the insert
+  perform pg_temp.fails(format($q$insert into public.app_snapshots(id,user_id,base_shell_commit,runtime_version,source_manifest_hash,dependency_lock_hash,runtime_manifest_hash,status)
+    values (gen_random_uuid(),%L,repeat('1',40),'r','h','l','nothex','valid')$q$,u1),'runtime_manifest_hash');
+  insert into public.app_snapshots(id,user_id,base_shell_commit,runtime_version,source_manifest_hash,dependency_lock_hash,runtime_manifest_hash,status)
+    values ('10000000-0000-4000-8000-0000000000a1',u1,repeat('2',40),'r','h2','l',h,'valid');
+  perform pg_temp.fails($q$update public.app_snapshots set runtime_manifest_hash=null where id='10000000-0000-4000-8000-0000000000a1'$q$,'snapshot_inputs_immutable');
+
+  -- a child keeps its parent's hash exactly: a hash under a legacy parent, a missing one under a modern parent
+  perform pg_temp.fails(format($q$insert into public.app_snapshots(user_id,parent_snapshot_id,base_shell_commit,runtime_version,source_manifest_hash,dependency_lock_hash,runtime_manifest_hash,snapshot_manifest_hash,status)
+    values (%L,'10000000-0000-4000-8000-000000000001',repeat('1',40),'r','c1','l',%L,%L,'valid')$q$,u1,h,h),'snapshot_parent_mismatch');
+  perform pg_temp.fails(format($q$insert into public.app_snapshots(user_id,parent_snapshot_id,base_shell_commit,runtime_version,source_manifest_hash,dependency_lock_hash,snapshot_manifest_hash,status)
+    values (%L,'10000000-0000-4000-8000-0000000000a1',repeat('2',40),'r','c2','l',%L,'valid')$q$,u1,h),'snapshot_parent_mismatch');
+  perform pg_temp.fails(format($q$insert into public.app_snapshots(user_id,parent_snapshot_id,base_shell_commit,runtime_version,source_manifest_hash,dependency_lock_hash,runtime_manifest_hash,snapshot_manifest_hash,status)
+    values (%L,'10000000-0000-4000-8000-0000000000a1',repeat('2',40),'r','c3','l',%L,%L,'valid')$q$,u1,repeat('b',64),h),'snapshot_parent_mismatch');
+  insert into public.app_snapshots(id,user_id,parent_snapshot_id,base_shell_commit,runtime_version,source_manifest_hash,dependency_lock_hash,runtime_manifest_hash,snapshot_manifest_hash,status)
+    values ('10000000-0000-4000-8000-0000000000a2',u1,'10000000-0000-4000-8000-0000000000a1',repeat('2',40),'r','c4','l',h,h,'valid');
+
+  -- finish_agent_job accepts a legacy child of a legacy base, and refuses one that is not the request's own child
+  select * into j from public.claim_agent_job('w1');
+  assert j.id is not null, 'the pending request is claimable';
+  insert into public.app_snapshots(id,user_id,parent_snapshot_id,base_shell_commit,runtime_version,source_manifest_hash,dependency_lock_hash,snapshot_manifest_hash,request_summary,status)
+    values ('10000000-0000-4000-8000-0000000000a3',u1,'10000000-0000-4000-8000-000000000001',repeat('1',40),'r','c5','l',h,'after','valid');
+  perform pg_temp.fails(format($q$select public.finish_agent_job(%L,'w1','10000000-0000-4000-8000-0000000000a2')$q$,j.id),'');
+  perform public.finish_agent_job(j.id,'w1','10000000-0000-4000-8000-0000000000a3');
+  assert (select status from public.agent_requests where id::text=j.payload->>'requestId')='succeeded','legacy child finishes';
+end $$;
+
 -- H: client visibility
 create function pg_temp.visible(uid uuid, tbl text) returns bigint language plpgsql as $$
 declare n bigint;

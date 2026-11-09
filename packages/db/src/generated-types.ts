@@ -165,6 +165,7 @@ export type Database = {
           id: string
           parent_snapshot_id: string | null
           request_summary: string | null
+          runtime_manifest_hash: string | null
           runtime_version: string
           snapshot_manifest_hash: string | null
           source_manifest_hash: string
@@ -178,6 +179,7 @@ export type Database = {
           id?: string
           parent_snapshot_id?: string | null
           request_summary?: string | null
+          runtime_manifest_hash?: string | null
           runtime_version: string
           snapshot_manifest_hash?: string | null
           source_manifest_hash: string
@@ -191,6 +193,7 @@ export type Database = {
           id?: string
           parent_snapshot_id?: string | null
           request_summary?: string | null
+          runtime_manifest_hash?: string | null
           runtime_version?: string
           snapshot_manifest_hash?: string | null
           source_manifest_hash?: string

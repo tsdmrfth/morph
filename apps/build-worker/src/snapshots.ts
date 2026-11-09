@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { deriveManifest, manifestHash as runtimeManifestHashOf } from "@morph/validation";
 import { assert, result, sha256, uuid, type Client } from "./common.ts";
 
 export interface SourceFile {
@@ -15,6 +16,8 @@ export interface Inventory {
   shellCommit: string;
   runtimeVersion: string;
   dependencyLockHash: string;
+  /** Hash of the runtime manifest derived from the shell commit. Absent only for a legacy inventory. */
+  runtimeManifestHash?: string | null;
   sourceManifestHash: string;
   sourceFiles: SourceFile[];
   shellFiles: SourceFile[];
@@ -27,6 +30,8 @@ export interface Manifest {
   baseShellCommit: string;
   runtimeVersion: string;
   dependencyLockHash: string;
+  /** Null or absent for a legacy snapshot, which keeps the legacy import policy. */
+  runtimeManifestHash?: string | null;
   sourceManifestHash: string;
   sourceFiles: SourceFile[];
   parentSnapshotId?: string;
@@ -38,6 +43,10 @@ export const gitBlob = (repo: string, commit: string, path: string) =>
     cwd: repo,
     maxBuffer: 16 * 1024 * 1024,
   });
+
+/** The runtime manifest of a shell commit, derived from committed files only. */
+export const manifestOfCommit = (repo: string, commit: string) =>
+  deriveManifest(commit, (path) => gitBlob(repo, commit, path));
 
 export function validateFiles(files: SourceFile[]) {
   assert(
@@ -129,17 +138,36 @@ export async function storeS0(client: Client, repo: string, inventory: Inventory
     );
   }
 
+  // The inventory only claims a manifest hash; the repo decides. A forged or stale value stops here.
+  const runtimeManifestHash = inventory.runtimeManifestHash ?? null;
+
+  if (runtimeManifestHash !== null) {
+    const manifest = manifestOfCommit(repo, inventory.shellCommit);
+
+    assert(
+      runtimeManifestHashOf(manifest) === runtimeManifestHash &&
+        manifest.runtimeVersion === inventory.runtimeVersion &&
+        manifest.dependencyLockHash === inventory.dependencyLockHash,
+      "runtime_manifest_mismatch",
+    );
+  }
+
+  const seed = client
+    .from("app_snapshots")
+    .select("*")
+    .eq("user_id", userId)
+    .is("parent_snapshot_id", null)
+    .eq("base_shell_commit", inventory.shellCommit)
+    .eq("runtime_version", inventory.runtimeVersion)
+    .eq("source_manifest_hash", inventory.sourceManifestHash)
+    .eq("dependency_lock_hash", inventory.dependencyLockHash);
+
   const existing = result(
-    await client
-      .from("app_snapshots")
-      .select("*")
-      .eq("user_id", userId)
-      .is("parent_snapshot_id", null)
-      .eq("base_shell_commit", inventory.shellCommit)
-      .eq("runtime_version", inventory.runtimeVersion)
-      .eq("source_manifest_hash", inventory.sourceManifestHash)
-      .eq("dependency_lock_hash", inventory.dependencyLockHash)
-      .maybeSingle(),
+    await (
+      runtimeManifestHash === null
+        ? seed.is("runtime_manifest_hash", null)
+        : seed.eq("runtime_manifest_hash", runtimeManifestHash)
+    ).maybeSingle(),
   );
 
   if (existing) {
@@ -158,6 +186,7 @@ export async function storeS0(client: Client, repo: string, inventory: Inventory
     baseShellCommit: inventory.shellCommit,
     runtimeVersion: inventory.runtimeVersion,
     dependencyLockHash: inventory.dependencyLockHash,
+    runtimeManifestHash,
     sourceManifestHash: inventory.sourceManifestHash,
     sourceFiles: inventory.sourceFiles,
   };
@@ -192,6 +221,7 @@ export async function storeS0(client: Client, repo: string, inventory: Inventory
         runtime_version: inventory.runtimeVersion,
         source_manifest_hash: inventory.sourceManifestHash,
         dependency_lock_hash: inventory.dependencyLockHash,
+        runtime_manifest_hash: runtimeManifestHash,
         status: "valid",
         request_summary: "S0 immutable Git seed",
       })
@@ -232,6 +262,7 @@ export async function loadSnapshot(client: Client, snapshotId: string, userId: s
       manifest.baseShellCommit === row.base_shell_commit &&
       manifest.runtimeVersion === row.runtime_version &&
       manifest.dependencyLockHash === row.dependency_lock_hash &&
+      (manifest.runtimeManifestHash ?? null) === (row.runtime_manifest_hash ?? null) &&
       manifest.sourceManifestHash === row.source_manifest_hash &&
       (manifest.parentSnapshotId ?? null) === row.parent_snapshot_id,
     "snapshot_metadata_mismatch",
@@ -311,7 +342,8 @@ export async function storeChild(
   assert(
     parent.row.base_shell_commit === manifest.baseShellCommit &&
       parent.row.runtime_version === manifest.runtimeVersion &&
-      parent.row.dependency_lock_hash === manifest.dependencyLockHash,
+      parent.row.dependency_lock_hash === manifest.dependencyLockHash &&
+      (parent.row.runtime_manifest_hash ?? null) === (manifest.runtimeManifestHash ?? null),
     "child_parent_mismatch",
   );
 
@@ -388,6 +420,7 @@ export async function storeChild(
       runtime_version: manifest.runtimeVersion,
       source_manifest_hash: manifest.sourceManifestHash,
       dependency_lock_hash: manifest.dependencyLockHash,
+      runtime_manifest_hash: manifest.runtimeManifestHash ?? null,
       snapshot_manifest_hash: manifestHash,
       status: "valid",
       request_summary: manifest.requestSummary,

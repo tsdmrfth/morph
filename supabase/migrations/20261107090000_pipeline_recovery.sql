@@ -134,7 +134,9 @@ begin
   if p_snapshot_id is not null then
     select * into strict s from public.app_snapshots where id = p_snapshot_id and status = 'valid'
       and user_id = r.user_id and parent_snapshot_id = r.base_snapshot_id
-      and snapshot_manifest_hash is not null and request_summary = r.request_text;
+      and snapshot_manifest_hash is not null and request_summary = r.request_text
+      and runtime_manifest_hash is not distinct from
+        (select runtime_manifest_hash from public.app_snapshots where id = r.base_snapshot_id);
   end if;
   if p_snapshot_id is not null and r.publish_requested then
     select * into strict b from public.builds where id=r.base_build_id;
