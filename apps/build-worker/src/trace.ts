@@ -181,6 +181,8 @@ const numbers = new Set([
   "inputTokens",
   "outputTokens",
   "turns",
+  "sessions",
+  "sessionMs",
   "costUsd",
   "files",
   "bytes",

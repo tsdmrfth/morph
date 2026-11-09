@@ -242,3 +242,45 @@ test("plan events keep only counts and fixed words, never plan text or paths", (
   assert.deepEqual(safeErrorChain(new Error("agent_plan_uncertain")), ["agent_plan_uncertain"]);
   assert.deepEqual(safeErrorChain(new Error("Add a login button")), ["unclassified_error"]);
 });
+
+test("the run summary keeps cost, time and versions, and drops request text and keys", () => {
+  const records: Record<string, unknown>[] = [];
+
+  withTrace(
+    {},
+    () => {
+      trace("agent_run_summary", {
+        configHash: "b".repeat(64),
+        promptVersion: "code-4be0ae8af329",
+        attempt: 2,
+        sessions: 2,
+        costUsd: 0.2,
+        inputTokens: 200,
+        outputTokens: 40,
+        sessionMs: 1000,
+        durationMs: 3000,
+        request: "make my bank app",
+        apiKey: "sk-ant-secret",
+      });
+
+      trace("compiler_diagnostics", {
+        stage: "lint_failed",
+        diagnostics: ["@typescript-eslint/no-deprecated", "TS2322", "src/App.tsx:1:1 secret text"],
+        outcome: "failed",
+      });
+    },
+    (record) => records.push(record),
+  );
+
+  assert.equal(records[0]!.configHash, "b".repeat(64));
+  assert.equal(records[0]!.promptVersion, "code-4be0ae8af329");
+
+  assert.deepEqual(
+    [records[0]!.sessions, records[0]!.costUsd, records[0]!.sessionMs],
+    [2, 0.2, 1000],
+  );
+
+  assert.equal("request" in records[0]!, false);
+  assert.equal("apiKey" in records[0]!, false);
+  assert.deepEqual(records[1]!.diagnostics, ["@typescript-eslint/no-deprecated", "TS2322"]);
+});

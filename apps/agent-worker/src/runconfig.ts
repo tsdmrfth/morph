@@ -13,6 +13,12 @@ import { MODELS } from "./routing.ts";
 export interface StageFlags {
   plan: boolean;
   testWriter: boolean;
+  /**
+   * Hands the agent the read-only capability pack of its runtime. It is a prompt aid only: the import and
+   * native policy comes from the manifest and is enforced whether this is on or off. Absent means off, and an
+   * absent flag leaves the run config (and its hash) exactly as it was before the flag existed.
+   */
+  capabilityPack?: boolean;
 }
 
 export const DEFAULT_STAGE_FLAGS: Readonly<StageFlags> = Object.freeze({
@@ -102,6 +108,7 @@ export function createRunConfig(input: RunConfigInput): Readonly<RunConfig> {
     stages: {
       plan: input.stages?.plan ?? DEFAULT_STAGE_FLAGS.plan,
       testWriter: input.stages?.testWriter ?? DEFAULT_STAGE_FLAGS.testWriter,
+      ...(input.stages?.capabilityPack ? { capabilityPack: true } : {}),
     },
     budget: {
       totalMs: input.totalMs,

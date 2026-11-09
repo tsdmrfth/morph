@@ -89,7 +89,8 @@ export function failureCodeFor(error: unknown): string {
   return "agent_pipeline_failed";
 }
 
-const anyStage = (stages: AgentTask["stages"]) => Boolean(stages?.plan || stages?.testWriter);
+const anyStage = (stages: AgentTask["stages"]) =>
+  Boolean(stages?.plan || stages?.testWriter || stages?.capabilityPack);
 
 export async function consumeAgentJob(client: Client, workerId: string, options: ConsumerOptions) {
   const job = result(await client.rpc("claim_agent_job", { p_worker_id: workerId }))?.[0];
@@ -199,17 +200,23 @@ async function processAgentJobInner(
       lock: stored.lock,
     };
 
-    // The pack is built from the same commit as the manifest and carries its hash; it is read-only reference.
-    const pack = parent.runtimeManifest
-      ? buildCapabilityPack(parent.runtimeManifest, (path) =>
-          gitBlob(options.repo, parent.baseShellCommit, path),
-        )
-      : undefined;
-
     // Flags are pinned by the first claim. A later claim (reclaim or an answered question) reads them back
-    // instead of the worker's current settings. A first flag-off claim makes no extra calls.
+    // instead of the worker's current settings. A first flag-off claim makes no extra calls, so a later claim
+    // that finds nothing saved means every flag was off: it stays off, whatever the worker's settings say now.
     const saved = job.attempt > 1 ? await loadStages(client, claimed.id) : undefined;
-    const stages = (saved?.run_stages as AgentTask["stages"] | undefined) ?? options.stages;
+
+    const stages =
+      (saved?.run_stages as AgentTask["stages"] | undefined) ??
+      (job.attempt > 1 ? undefined : options.stages);
+
+    // The pack is built from the same commit as the manifest and carries its hash; it is read-only reference.
+    // Only the capabilityPack flag decides whether the agent sees it; the manifest policy applies regardless.
+    const pack =
+      stages?.capabilityPack && parent.runtimeManifest
+        ? buildCapabilityPack(parent.runtimeManifest, (path) =>
+            gitBlob(options.repo, parent.baseShellCommit, path),
+          )
+        : undefined;
 
     // The same candidate snapshot is validated and, when tests exist, tested; build it in one place.
     const candidateOf = (files: Source[]) => {
@@ -336,6 +343,7 @@ async function processAgentJobInner(
               tests: generated.tests,
               criteria: generated.criteria,
               clarificationSha256: generated.clarificationSha256,
+              run: generated.run,
             },
           ),
         }),

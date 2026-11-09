@@ -10,6 +10,7 @@ import { sealSnapshot, verifyParent, type ParentSnapshot } from "./snapshot.ts";
 import { trace, traceSpan } from "../../build-worker/src/trace.ts";
 import { failureKindOf, type FailureKind } from "./failures.ts";
 import { Budget } from "./budget.ts";
+import type { SessionUsage } from "./claude.ts";
 import { FeedbackLog } from "./feedback.ts";
 import { compileSignature, escalate, MODELS } from "./routing.ts";
 import { codeProfile, PLAN_PROFILE, TEST_PROFILE, type StageProfile } from "./profiles.ts";
@@ -57,6 +58,48 @@ export interface StageState {
   clarification?: string;
 }
 
+/** Options of one SDK session as the workflow passes them on. `usage` reports the session's cost. */
+export interface SessionRun {
+  timeoutMs: number;
+  profile: StageProfile;
+  signal?: AbortSignal;
+  usage?: (usage: SessionUsage) => void;
+}
+
+/** Cost and time of a whole run, summed over its sessions. Numbers only. */
+export class RunMetrics {
+  sessions = 0;
+
+  costUsd = 0;
+
+  inputTokens = 0;
+
+  outputTokens = 0;
+
+  sessionMs = 0;
+
+  readonly started = Date.now();
+
+  add(usage: SessionUsage) {
+    this.sessions += 1;
+    this.costUsd += usage.costUsd;
+    this.inputTokens += usage.inputTokens;
+    this.outputTokens += usage.outputTokens;
+    this.sessionMs += usage.durationMs;
+  }
+
+  summary() {
+    return {
+      sessions: this.sessions,
+      costUsd: Math.round(this.costUsd * 1e6) / 1e6,
+      inputTokens: this.inputTokens,
+      outputTokens: this.outputTokens,
+      sessionMs: this.sessionMs,
+      durationMs: Date.now() - this.started,
+    };
+  }
+}
+
 export interface AgentTask {
   parent: ParentSnapshot;
   request: string;
@@ -69,7 +112,7 @@ export interface AgentTask {
     model: string,
     prompt: string,
     report?: (code: string) => Promise<void>,
-    run?: { timeoutMs: number; profile: StageProfile; signal?: AbortSignal },
+    run?: SessionRun,
   ): Promise<void>;
   report?(code: string): Promise<void>;
   /**
@@ -80,7 +123,7 @@ export interface AgentTask {
     workspace: Workspace,
     model: string,
     prompt: string,
-    run: { timeoutMs: number; profile: StageProfile; signal?: AbortSignal },
+    run: SessionRun,
     report?: (code: string) => Promise<void>,
   ): Promise<string>;
   /**
@@ -91,7 +134,7 @@ export interface AgentTask {
     workspace: Workspace,
     model: string,
     prompt: string,
-    run: { timeoutMs: number; profile: StageProfile; signal?: AbortSignal },
+    run: SessionRun,
   ): Promise<string>;
   /**
    * Runs the frozen tests against the candidate sources in isolation and reports per criterion. Without
@@ -132,12 +175,16 @@ const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, 
 export async function generateSnapshot(task: AgentTask) {
   verifyParent(task.parent);
 
-  if (task.pack) {
+  // The flag decides only whether the agent is shown the pack. The manifest's import and native policy is
+  // enforced below either way, so turning the pack off never relaxes what a run may import.
+  const pack = task.stages?.capabilityPack ? task.pack : undefined;
+
+  if (pack) {
     if (!task.parent.runtimeManifest) {
       throw new Error("agent_pack_without_manifest");
     }
 
-    verifyCapabilityPack(task.pack, task.parent.runtimeManifest);
+    verifyCapabilityPack(pack, task.parent.runtimeManifest);
   }
 
   if (!task.request.trim() || task.request.length > 4000) {
@@ -157,12 +204,13 @@ export async function generateSnapshot(task: AgentTask) {
     throw new Error("agent_test_writer_unavailable");
   }
 
-  const workspace = await Workspace.create(task.parent.files, task.contract, task.pack);
+  const workspace = await Workspace.create(task.parent.files, task.contract, pack);
   const budget = task.budget ?? new Budget();
   const sleep = task.sleep ?? wait;
   const attempts: Attempt[] = [];
   const feedback = new FeedbackLog();
-  const profile = codeProfile(task.parent.runtimeManifest); // The coding stage; the others pick their own profile.
+  const metrics = new RunMetrics();
+  const profile = codeProfile(task.parent.runtimeManifest, Boolean(pack)); // The coding stage; the others pick their own profile.
 
   // Pinned once, before the first session. Repair attempts read it but nothing can change it.
   const runConfig = createRunConfig({
@@ -259,6 +307,7 @@ export async function generateSnapshot(task: AgentTask) {
             timeoutMs: budget.sessionTimeoutMs(runConfig.budget.sessionCapMs),
             profile,
             signal: task.signal,
+            usage: (usage) => metrics.add(usage),
           }),
         );
       } catch (error) {
@@ -385,11 +434,28 @@ export async function generateSnapshot(task: AgentTask) {
 
       attempts.push({ attempt, model, outcome: "passed", stage: "complete" });
 
+      const run = runRecord({
+        runConfig,
+        plan,
+        attempts,
+        metrics: metrics.summary(),
+        runtimeManifestHash: task.parent.runtimeManifestHash ?? null,
+        packShown: Boolean(pack),
+      });
+
+      trace("agent_run_summary", {
+        configHash: runConfig.configHash,
+        promptVersion: runConfig.promptVersion,
+        attempt: attempts.length,
+        ...run.usage,
+      });
+
       const record = {
         plan,
         tests: tests && { ...testsSummary(tests), hash: tests.hash },
         criteria,
         clarificationSha256: task.clarification ? sha256(task.clarification) : undefined,
+        run,
       };
 
       const sealed = await traceSpan("seal_snapshot", {}, () =>
@@ -418,6 +484,7 @@ export async function generateSnapshot(task: AgentTask) {
         tests: record.tests,
         criteria,
         clarificationSha256: record.clarificationSha256,
+        run,
         criteriaMet: plan && tests ? criteriaMet(plan, criteria ?? notRunReport(plan)) : undefined,
       };
     }
@@ -573,7 +640,12 @@ export async function generateSnapshot(task: AgentTask) {
           workspace,
           model,
           prompt,
-          { timeoutMs, profile: PLAN_PROFILE, signal: task.signal },
+          {
+            timeoutMs,
+            profile: PLAN_PROFILE,
+            signal: task.signal,
+            usage: (usage) => metrics.add(usage),
+          },
           staged ? task.report : undefined,
         ),
       );
@@ -669,6 +741,7 @@ export async function generateSnapshot(task: AgentTask) {
             timeoutMs,
             profile: TEST_PROFILE,
             signal: task.signal,
+            usage: (usage) => metrics.add(usage),
           }),
         );
 
@@ -777,6 +850,8 @@ export function recordedValidation(
     criteria?: CriteriaReport;
     /** Hash of the user's clarification, so the record shows an answer shaped the run without storing it. */
     clarificationSha256?: string;
+    /** Versions, check outcomes, time and cost of the run; see runRecord. */
+    run?: ReturnType<typeof runRecord>;
   } = {},
 ) {
   const recorded: Record<string, unknown> = { ...validation, attempts, runConfig };
@@ -786,6 +861,7 @@ export function recordedValidation(
   delete recorded.tests;
   delete recorded.criteria;
   delete recorded.clarification;
+  delete recorded.run;
 
   if (stages.plan) {
     recorded.plan = planSummary(stages.plan);
@@ -803,7 +879,47 @@ export function recordedValidation(
     recorded.clarification = { sha256: stages.clarificationSha256 };
   }
 
+  if (stages.run) {
+    recorded.run = stages.run;
+  }
+
   return recorded;
+}
+
+/**
+ * What a finished run keeps about itself, next to the snapshot: which prompt and config produced it, which
+ * plan it followed, what each check said, how long it took and what it cost. Hashes, counts, fixed words and
+ * numbers only: no request text, source, plan text or credentials can get in here.
+ */
+export function runRecord(input: {
+  runConfig: RunConfig;
+  plan?: Plan;
+  attempts: readonly Attempt[];
+  metrics: ReturnType<RunMetrics["summary"]>;
+  runtimeManifestHash: string | null;
+  packShown: boolean;
+}) {
+  // Check outcomes per stage: how often each failed before the run passed.
+  const failures: Record<string, number> = {};
+
+  for (const attempt of input.attempts) {
+    if (attempt.failure) {
+      failures[attempt.stage] = (failures[attempt.stage] ?? 0) + 1;
+    }
+  }
+
+  return {
+    schemaVersion: 1 as const,
+    configHash: input.runConfig.configHash,
+    promptVersion: input.runConfig.promptVersion,
+    promptHash: input.runConfig.promptHash,
+    stages: input.runConfig.stages,
+    planId: input.plan ? sha256(JSON.stringify(input.plan)) : null,
+    runtimeManifestHash: input.runtimeManifestHash,
+    capabilityPack: input.packShown,
+    checks: { attempts: input.attempts.length, failures },
+    usage: input.metrics,
+  };
 }
 
 export class RepairableValidationError extends Error {}

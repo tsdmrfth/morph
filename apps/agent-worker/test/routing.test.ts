@@ -468,7 +468,11 @@ test("the recorded validation carries attempts and run config, and the validator
 
   try {
     const child = await r.promise;
-    const recorded = recordedValidation(child.validation, child.attempts, child.runConfig);
+
+    const recorded = recordedValidation(child.validation, child.attempts, child.runConfig, {
+      run: child.run,
+    });
+
     assert.equal(recorded.passed, true);
     assert.deepEqual(recorded.runConfig, child.runConfig);
     assert.deepEqual(recorded.attempts, child.attempts);

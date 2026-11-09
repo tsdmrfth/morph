@@ -147,7 +147,18 @@ export function claudeOptions(
   };
 }
 
+/** What one session cost: numbers only, reported to the run record and never to the user. */
+export interface SessionUsage {
+  costUsd: number;
+  inputTokens: number;
+  outputTokens: number;
+  durationMs: number;
+  turns: number;
+}
+
 export interface ClaudeRunOptions {
+  /** Called once with the session's cost when the SDK reports its result. */
+  usage?: (usage: SessionUsage) => void;
   /** Capability profile of the stage. Defaults to `code`. */
   profile?: StageProfile;
   /** Session ceiling in ms; the workflow passes min(profile ceiling, remaining budget). */
@@ -225,6 +236,17 @@ async function runClaudeSession(
           costUsd: message.total_cost_usd,
           inputTokens: message.usage.input_tokens,
           outputTokens: message.usage.output_tokens,
+        });
+
+        const finite = (value: unknown) =>
+          typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : 0;
+
+        run.usage?.({
+          costUsd: finite(message.total_cost_usd),
+          inputTokens: finite(message.usage.input_tokens),
+          outputTokens: finite(message.usage.output_tokens),
+          durationMs: finite(message.duration_ms),
+          turns: finite(message.num_turns),
         });
 
         success = message.subtype === "success" && !message.is_error;

@@ -140,6 +140,8 @@ try {
       stages: {
         plan: env.MORPH_AGENT_PLAN_STAGE === "1",
         testWriter: env.MORPH_AGENT_TEST_WRITER === "1",
+        // Shows the agent the read-only capability pack. Import and native policy is enforced either way.
+        capabilityPack: env.MORPH_AGENT_CAPABILITY_PACK === "1",
       },
     };
 

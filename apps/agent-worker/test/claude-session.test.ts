@@ -141,3 +141,29 @@ test("aborting the lease signal ends a running session, and an already lost leas
     await ws.dispose();
   }
 });
+
+test("a session reports its cost as numbers, and bad numbers count as zero", async () => {
+  const seen: unknown[] = [];
+  const ws = await Workspace.create(files, contract);
+
+  try {
+    await runClaude(ws, auth, "sonnet", "{}", undefined, {
+      usage: (usage) => seen.push(usage),
+      query: fakeQuery([
+        init,
+        result({
+          total_cost_usd: 0.25,
+          duration_ms: 900,
+          num_turns: 4,
+          usage: { input_tokens: 120, output_tokens: -5 },
+        }),
+      ]),
+    });
+  } finally {
+    await ws.dispose();
+  }
+
+  assert.deepEqual(seen, [
+    { costUsd: 0.25, inputTokens: 120, outputTokens: 0, durationMs: 900, turns: 4 },
+  ]);
+});

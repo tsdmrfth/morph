@@ -230,7 +230,8 @@ test("the pack is readable and listable inside the workspace but cannot be writt
     await bare.dispose();
   }
 
-  assert.match(codeSystemPrompt(camera), /shell-api\/pack\//);
+  assert.match(codeSystemPrompt(camera, true), /shell-api\/pack\//);
+  assert.doesNotMatch(codeSystemPrompt(camera), /shell-api\/pack\//);
   assert.doesNotMatch(codeSystemPrompt(null), /shell-api\/pack\//);
 });
 
@@ -244,6 +245,7 @@ test("a pack for another runtime, or without a manifest, stops the run before an
     generateSnapshot({
       parent,
       pack: withPack,
+      stages: { capabilityPack: true },
       contract: Buffer.from("contract"),
       request: "x",
       outputRoot: out,
@@ -264,6 +266,73 @@ test("a pack for another runtime, or without a manifest, stops the run before an
       /capability_pack:manifest_mismatch/,
     );
   } finally {
+    await rm(out, { recursive: true, force: true });
+  }
+});
+
+test("the pack flag only decides what the agent is shown; the manifest policy holds either way", async () => {
+  const { buildCapabilityPack } = await import("@morph/validation");
+  const { readFileSync } = await import("node:fs");
+  const out = await mkdtemp(join(tmpdir(), "morph-output-"));
+  const modern = manifest();
+  const pack = buildCapabilityPack(modern, (path) => readFileSync(join(repo, path)));
+  const prompts: string[] = [];
+  const reads: string[] = [];
+
+  const camera =
+    'import { CameraView } from "expo-camera";\nexport default function App() { return CameraView; }';
+
+  const maps =
+    'import MapView from "react-native-maps";\nexport default function App() { return MapView; }';
+
+  const sealed: string[] = [];
+
+  const run = async (
+    parent: ParentSnapshot,
+    source: string,
+    stages?: { capabilityPack: boolean },
+  ) => {
+    const result = await generateSnapshot({
+      parent,
+      pack,
+      stages,
+      contract: Buffer.from("contract"),
+      request: "x",
+      outputRoot: out,
+      maxAttempts: 1,
+      edit: async (workspace, _model, _prompt, _report, session) => {
+        prompts.push(session?.profile.systemPrompt ?? "");
+        reads.push(await workspace.readFile("shell-api/pack/NOTES.md").catch(() => "none"));
+        await workspace.writeFile("user-app/src/App.tsx", source);
+      },
+      validate: async () => ({ exported: true }),
+    });
+
+    sealed.push(result.root);
+
+    return result;
+  };
+
+  try {
+    // Off: not shown (no mention, not readable), yet a listed native import is still allowed and an unlisted one refused.
+    await run(parentOf(modern), camera);
+    assert.doesNotMatch(prompts.at(-1)!, /shell-api\/pack\//);
+    assert.equal(reads.at(-1), "none");
+    await assert.rejects(run(parentOf(modern), maps));
+    await assert.rejects(run(parentOf(null), camera));
+
+    // On: shown, and the policy is exactly the same.
+    await run(parentOf(modern), camera, { capabilityPack: true });
+    assert.match(prompts.at(-1)!, /shell-api\/pack\//);
+    assert.match(reads.at(-1)!, /read-only/);
+    await assert.rejects(run(parentOf(modern), maps, { capabilityPack: true }));
+  } finally {
+    for (const root of sealed) {
+      for (const path of [root, join(root, "source"), join(root, "source/src")]) {
+        await chmod(path, 0o700);
+      }
+    }
+
     await rm(out, { recursive: true, force: true });
   }
 });
