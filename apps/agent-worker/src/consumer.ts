@@ -8,7 +8,7 @@ import {
   startHeartbeat,
   type Client,
 } from "../../build-worker/src/common.ts";
-import { loadSnapshot, storeChild } from "../../build-worker/src/snapshots.ts";
+import { loadSnapshot, manifestOfCommit, storeChild } from "../../build-worker/src/snapshots.ts";
 import {
   testInRunner,
   validateInRunner,
@@ -179,7 +179,20 @@ async function processAgentJobInner(
       () => loadSnapshot(client, claimed.base_snapshot_id, job.user_id),
     );
 
-    const parent = { ...stored.manifest, files: stored.files, lock: stored.lock };
+    // The manifest comes from the shell commit, not from the snapshot or the workspace. verifyParent later
+    // checks that it hashes to what the snapshot recorded; a legacy parent (null hash) gets none.
+    const runtimeManifestHash = stored.row.runtime_manifest_hash ?? null;
+
+    const parent = {
+      ...stored.manifest,
+      runtimeManifestHash,
+      runtimeManifest:
+        runtimeManifestHash === null
+          ? null
+          : manifestOfCommit(options.repo, stored.row.base_shell_commit),
+      files: stored.files,
+      lock: stored.lock,
+    };
 
     // Flags are pinned by the first claim. A later claim (reclaim or an answered question) reads them back
     // instead of the worker's current settings. A first flag-off claim makes no extra calls.

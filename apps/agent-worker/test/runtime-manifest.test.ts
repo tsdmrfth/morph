@@ -1,0 +1,180 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { chmod, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { randomUUID } from "node:crypto";
+import { fileURLToPath } from "node:url";
+import { manifestHash, type RuntimeManifest } from "@morph/validation";
+import { storeChild, manifestOfCommit } from "../../build-worker/src/snapshots.ts";
+import { prepareS0 } from "../../../scripts/prepare-s0.mjs";
+import { generateSnapshot } from "../src/workflow.ts";
+import {
+  hash,
+  inventory,
+  readSnapshot,
+  verifyParent,
+  type ParentSnapshot,
+} from "../src/snapshot.ts";
+import { fixture } from "./storage-fixture.ts";
+
+const repo = fileURLToPath(new URL("../../../", import.meta.url));
+
+const files = [
+  { path: "package.json", bytes: Buffer.from("{}") },
+  { path: "src/App.tsx", bytes: Buffer.from("export default function App() { return null; }") },
+];
+
+const lock = Buffer.from("lock");
+
+const manifest = (change: Partial<RuntimeManifest> = {}): RuntimeManifest => ({
+  schemaVersion: 1,
+  baseShellCommit: "1".repeat(40),
+  runtimeVersion: "test",
+  dependencyLockHash: hash(lock),
+  platforms: ["ios", "android"],
+  dependencies: { react: "19.3.0", "react-native": "0.88.1", "expo-camera": "17.0.8" },
+  nativeModules: ["expo-camera"],
+  permissions: { ios: ["NSCameraUsageDescription"], android: ["android.permission.CAMERA"] },
+  allowedImports: ["react", "react-native", "react/jsx-runtime", "expo-camera"],
+  typeOnlyImports: [],
+  ...change,
+});
+
+const parentOf = (
+  runtimeManifest: RuntimeManifest | null,
+  recorded?: string | null,
+): ParentSnapshot => ({
+  snapshotId: "16c06b91-b746-42b2-9643-860699429b83",
+  userId: "00000000-0000-4000-8000-000000000001",
+  baseShellCommit: "1".repeat(40),
+  runtimeVersion: "test",
+  dependencyLockHash: hash(lock),
+  sourceManifestHash: hash(JSON.stringify(inventory(files))),
+  files,
+  lock,
+  runtimeManifestHash:
+    recorded === undefined ? (runtimeManifest ? manifestHash(runtimeManifest) : null) : recorded,
+  runtimeManifest,
+});
+
+test("verifyParent: a legacy parent has neither hash nor manifest; a modern one needs both and they must agree", () => {
+  assert.doesNotThrow(() => verifyParent(parentOf(null)));
+  assert.doesNotThrow(() => verifyParent(parentOf(manifest())));
+
+  // A hash without a manifest, or a manifest without a hash, is never trusted.
+  assert.throws(() => verifyParent(parentOf(null, "a".repeat(64))), /parent_manifest_mismatch/);
+
+  assert.throws(
+    () => verifyParent({ ...parentOf(manifest()), runtimeManifestHash: null }),
+    /parent_manifest_mismatch/,
+  );
+
+  // A manifest that hashes to something else, or that belongs to another commit, runtime or lock.
+  assert.throws(
+    () => verifyParent(parentOf(manifest(), "b".repeat(64))),
+    /parent_manifest_mismatch/,
+  );
+
+  assert.throws(() => verifyParent(parentOf(manifest(), "not a hash")), /parent_manifest_mismatch/);
+
+  for (const change of [
+    { baseShellCommit: "2".repeat(40) },
+    { runtimeVersion: "other" },
+    { dependencyLockHash: "c".repeat(64) },
+  ]) {
+    const other = manifest(change);
+    assert.throws(() => verifyParent(parentOf(other)), /parent_manifest_mismatch/);
+  }
+});
+
+test("the manifest hash survives sealing, and a native import is allowed only with a manifest that lists it", async () => {
+  const out = await mkdtemp(join(tmpdir(), "morph-output-"));
+
+  const camera =
+    'import { CameraView } from "expo-camera";\nexport default function App() { return CameraView; }';
+
+  const run = (parent: ParentSnapshot) =>
+    generateSnapshot({
+      parent,
+      contract: Buffer.from("export interface FeatureProps {}"),
+      request: "add camera",
+      outputRoot: out,
+      edit: async (ws) => {
+        await ws.writeFile("user-app/src/App.tsx", camera);
+      },
+      validate: async () => ({ exported: true }),
+      maxAttempts: 1,
+    });
+
+  try {
+    const modern = manifest();
+    const sealed = await run(parentOf(modern));
+    const stored = await readSnapshot(sealed.root, sealed.manifestHash);
+    assert.equal(stored.manifest.runtimeManifestHash, manifestHash(modern));
+
+    // The legacy parent keeps the legacy policy: the same edit is refused.
+    await assert.rejects(run(parentOf(null)));
+
+    for (const path of [
+      sealed.root,
+      join(sealed.root, "source"),
+      join(sealed.root, "source/src"),
+    ]) {
+      await chmod(path, 0o700);
+    }
+  } finally {
+    await rm(out, { recursive: true, force: true });
+  }
+});
+
+test("storeChild records the parent's runtime manifest hash and refuses any other", async () => {
+  const recorded = "d".repeat(64);
+  const f = fixture(recorded);
+
+  const child = {
+    ...f.manifest,
+    snapshotId: randomUUID(),
+    parentSnapshotId: f.manifest.snapshotId,
+    requestSummary: "counter",
+  };
+
+  const stored = await storeChild(f.service.client, { ...f, manifest: child, validation: {} });
+  assert.equal(stored.row.runtime_manifest_hash, recorded);
+
+  for (const runtimeManifestHash of ["e".repeat(64), null]) {
+    const forged = { ...child, snapshotId: randomUUID(), runtimeManifestHash };
+
+    await assert.rejects(
+      storeChild(f.service.client, { ...f, manifest: forged, validation: {} }),
+      /child_parent_mismatch/,
+    );
+  }
+
+  // A legacy parent stays legacy: a child cannot claim a manifest its parent never had.
+  const legacy = fixture(null);
+
+  const claim = {
+    ...legacy.manifest,
+    snapshotId: randomUUID(),
+    parentSnapshotId: legacy.manifest.snapshotId,
+    requestSummary: "counter",
+    runtimeManifestHash: recorded,
+  };
+
+  await assert.rejects(
+    storeChild(legacy.service.client, { ...legacy, manifest: claim, validation: {} }),
+    /child_parent_mismatch/,
+  );
+});
+
+test("the S0 inventory and the worker derive the same manifest from the same commit", () => {
+  const commit = execFileSync("git", ["rev-parse", "HEAD"], { cwd: repo }).toString().trim();
+  const inventoryOf = prepareS0(commit, repo);
+  const derived = manifestOfCommit(repo, commit);
+
+  assert.equal(inventoryOf.runtimeManifestHash, manifestHash(derived));
+  assert.deepEqual(inventoryOf.runtimeManifest, derived);
+  assert.equal(derived.baseShellCommit, commit);
+});

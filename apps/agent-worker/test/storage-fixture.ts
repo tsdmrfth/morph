@@ -3,7 +3,7 @@ import { hash, inventory } from "../src/snapshot.ts";
 import type { Manifest } from "../../build-worker/src/snapshots.ts";
 import { MemoryService } from "./memory-service.ts";
 
-export function fixture() {
+export function fixture(runtimeManifestHash: string | null = null) {
   const service = new MemoryService();
   const userId = randomUUID();
   const snapshotId = randomUUID();
@@ -26,6 +26,7 @@ export function fixture() {
     sourceFiles,
     sourceManifestHash: hash(JSON.stringify(sourceFiles)),
     dependencyLockHash: hash(lock),
+    runtimeManifestHash,
   };
 
   service.rows.set("app_snapshots", [
@@ -38,6 +39,7 @@ export function fixture() {
       runtime_version: "v2",
       source_manifest_hash: manifest.sourceManifestHash,
       dependency_lock_hash: manifest.dependencyLockHash,
+      runtime_manifest_hash: runtimeManifestHash,
       status: "valid",
     },
   ]);
