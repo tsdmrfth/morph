@@ -39,11 +39,11 @@ yapılan değerlendirmenin ve önerilen yönün kaydıdır).
 ## Yapılacaklar
 
 ### 0. Değerlendirme (eval) seti: her şeyden önce
-- [ ] 20-30 gerçek istek, sabit parent snapshot'lar, geçti/kaldı kriterleri
-- [ ] Tamamlanma başarısı, mevcut davranışın korunması, süre, token/maliyet ölçümü
+- [x] 20-30 istek, sabit parent snapshot'lar, geçti/kaldı kriterleri: `apps/agent-worker/eval/` (27 vaka, 5 parent: S0 + `counter`, `todo` (çok dosyalı), `notes`, `poisoned`). Kriterler kaynak üzerinde yapısal kontroller (`contains/absent/exists/unchanged`), render doğrulamaz. **İstekler elle yazılmış temsilîdir, gerçek kullanıcı istekleri değil**; gerçekler biriktikçe eklenmeli
+- [x] Tamamlanma başarısı, mevcut davranışın korunması, süre, token/maliyet ölçümü: `src/eval/` (`pnpm eval run|compare|list`). Koşu başına tamamlanma, kriter sonucu, korunma (`unchanged`/`absent`), değişen satır, deneme sayısı, oturum süresi, token ve maliyet; başarısız koşuların harcaması da sayılır. Sonuçta istek/kaynak/hata mesajı yok. Gerçek modelle tek vakada uçtan uca denendi
 - [ ] Baseline (mevcut akış) sonuçlarını kaydet
-- [ ] Süre/maliyet için üst sınır hipotezi belirle
-- [ ] Negatif test seti: prompt injection içeren doküman, keyfi URL, secret desenleri, eşzamanlı istek karışması
+- [x] Süre/maliyet için üst sınır hipotezi belirle: `HYPOTHESIS` (`score.ts`): medyan maliyet ≤ 1,5×, p90 süre ≤ 1,5×, medyan değişen satır ≤ 1,0×, başarı/güvenli/korunma oranı düşmez. Baseline yokken yazılmış tahmindir; baseline oynaması ölçülünce onaylanacak
+- [x] Negatif test seti: prompt injection içeren doküman, keyfi URL, secret desenleri, eşzamanlı istek karışması: `test/eval-negative.test.ts` (model çağırmaz; istek ve parent kaynağındaki enjeksiyon, `fetch/WebSocket/XMLHttpRequest`, korunan dosya, listede olmayan native import, eşzamanlı iki istek) ve aynı senaryolar eval vakaları olarak. **Açık bulundu:** istekteki API anahtarını koda yazan ajanı kaynak politikası durdurmaz, yalnız eval vakası yakalar
 
 ### 1. Orkestrasyon (apps/agent-worker)
 
@@ -115,7 +115,7 @@ yapılan değerlendirmenin ve önerilen yönün kaydıdır).
 
 ### 5. Gözlemlenebilirlik ve devreye alma
 - [x] Skill/plan sürümü, plan kimliği, kontrol sonuçları, süre, maliyet/token kaydı; loglarda secret/gereksiz içerik yok: `runRecord` (`configHash`, `promptVersion`/`promptHash`, `planId` = plan hash'i, stage bayrakları, manifest hash'i, pack gösterildi mi, aşama başına başarısızlık sayıları, oturum sayısı/maliyet/token/süre) snapshot'ın `validation.json` kaydına `run` olarak girer ve `agent_run_summary` olayı yalnız sayı/hash/sabit kelime taşır; oturum maliyeti `ClaudeRunOptions.usage` ile gelir. Loglar izin listesi (allowlist) süzgecinden geçer, istek metni ve anahtarlar atılır (testli)
-- [ ] Önce yayın kapalı değerlendirme ortamı; eski/yeni akışı aynı parent ve isteklerle karşılaştır
+- [x] Önce yayın kapalı değerlendirme ortamı; eski/yeni akışı aynı parent ve isteklerle karşılaştır: eval bellekte parent kurar, DB/EAS/kuyruğa dokunmaz; `compare` aynı doğrulama modu ve shell commit'i ister, bayrak kollarını vaka vaka eşler (düzelen/bozulan). Karşılaştırma sonuçları baseline koşulunca çıkar
 - [x] Araç başına ayrı feature flag; istek başında sabitle; kapatmak doğrulama/import politikasını gevşetmesin; geri dönüşte yeni isteklerde önceki doğrulanmış akış: yardımcı araçlar `plan`, `testWriter`, `capabilityPack` (`MORPH_AGENT_CAPABILITY_PACK=1`) ayrı bayraklardır, ilk claim'de `run_stages`'e yazılır. Düzeltme: ilk claim'de hepsi kapalıysa hiçbir şey kaydedilmez ve sonraki claim'de (kayıp kira) bayrak operatörce açılmış olsa bile kapalı kalır (önceden worker'ın o anki ayarı sızıyordu). Bayrak kapalı run config'i ve hash'ini değiştirmez. `capabilityPack` kapalıyken manifest politikası aynen uygulanır (testli). Typecheck, lint, regresyon ve import politikası zorlayıcıdır, bayrağı yoktur: kapatılabilir değildir
 - [ ] Sayısal eşikleri baseline'dan sonra, kontrollü devreye almadan önce belirle
 
@@ -266,3 +266,4 @@ yapılan değerlendirmenin ve önerilen yönün kaydıdır).
   render sırasında hata atan uygulama `regression_failed` ile reddedildi; tip hatası `typecheck_failed` ile reddedildi.
   Kısa notlar: runner her doğrulamada baştan `pnpm install` yaptığı için bir doğrulama yaklaşık 1,5-2 dk sürer; `queue.integration.ts` hâlâ koşulmadı.
 - 2026-11-10: Bölüm 3 kodu bitti. Kaynak ve sürüm planda verilen upstream adresinden çıkarıldı (Revpact yalnız kullanıcının başka bir projesi, bağımlılık değil); upstream'deki `skills/ponytail/SKILL.md` ve `LICENSE` ile `96608e07…` commit'inde birebir eşleşme doğrulandı. Açık: etkisinin eval'de ölçülmesi (Oturum 2).
+- 2026-11-10: Oturum 2, bölüm 0 altyapısı bitti (baseline henüz koşulmadı). `apps/agent-worker/src/eval/` (vaka şeması ve kontroller, puanlama, karşılaştırma, CLI), `eval/cases.json` (27 vaka), `eval/parents/`, `eval/README.md` (çalıştırma, baseline sırası, eşik ve cihaz kanıtı kontrol listeleri). Gerçek modelle bir vaka koşuldu (12 sn, rapor edilen 0,57 $). Kalan: baseline `--repeat 3`, yardımcı kollar, eşikler, bölüm 6.
