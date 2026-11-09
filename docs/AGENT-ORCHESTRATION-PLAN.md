@@ -90,14 +90,14 @@ yapılan değerlendirmenin ve önerilen yönün kaydıdır).
 - [ ] Kriter bazlı test kırılganlığı eval'de ölçülmeli (kaynak görmeden yazılan testler yanlış başarısızlık üretebilir); `testID` sözleşmesi ve `testable` işareti bunu azaltmak için var
 
 ### 2. Runtime uyumluluk manifesti ve capability pack
-- [ ] Build'in sürümlü manifest üretmesi (`baseShellCommit`, `runtimeVersion`, `dependencyLockHash`, platform, tam sürümler, native modüller, build izinleri, izinli import yolları); hash'in build/snapshot kaydına bağlanması
-- [ ] Worker'ın parent ile eşleşmeyi doğrulaması; agent'ın manifesti değiştirememesi
-- [ ] Legacy parent (manifestsiz): mevcut React/React Native politikası, yeni native import reddedilir
-- [ ] `SYSTEM_PROMPT` import/native kuralları manifestten türetilir
-- [ ] Validator ve runner aynı manifesti kullanır; typecheck bağımlılıkları sürümlerle eşleşir
-- [ ] Capability pack üretimi (tip + kısa not + 2-3 çalışan örnek, sürüme kilitli, manifestle aynı hash)
-- [ ] Pack'in agent'a salt okunur verilmesi (workspace okuma sınırlarını genişletmeden)
-- [ ] Manifest doğrulayıcısı için olumlu/olumsuz fixture'lar
+- [x] Build'in sürümlü manifest üretmesi (`baseShellCommit`, `runtimeVersion`, `dependencyLockHash`, platform, tam sürümler, native modüller, build izinleri, izinli import yolları); hash'in build/snapshot kaydına bağlanması. Manifest shell commit'inden türetilir (`deriveManifest`): commit'li `apps/shell/runtime-policy.json` + `app.config.ts` `runtimeVersion` + `pnpm-lock.yaml` `apps/shell` importer sürümleri ve lock hash'i; commit hash'i dosyada tutulmaz, türetmede eklenir. `app_snapshots.runtime_manifest_hash` (nullable; legacy = null), `scripts/prepare-s0.mjs` envanteri manifest ve hash'i taşır, `storeS0` repodan yeniden türetip uyuşmayanı reddeder, `storeChild`/`guard_snapshot_parent`/`finish_agent_job` çocuğun hash'inin parent'ınkiyle aynı olmasını zorlar. Not: build izinleri şimdilik politika dosyasındaki beyandır; gerçek native yapılandırmayla ayrı doğrulama bölüm 4'te
+- [x] Worker'ın parent ile eşleşmeyi doğrulaması; agent'ın manifesti değiştirememesi (worker manifesti commit'ten türetir, `verifyParent` hash + commit/runtime/lock eşleşmesini ister, hash olup manifest yoksa ya da tersi `parent_manifest_mismatch`; manifest workspace'te yazılabilir değildir, `sealSnapshot` hash'i çocuğa aynen taşır)
+- [x] Legacy parent (manifestsiz): mevcut React/React Native politikası, yeni native import reddedilir
+- [x] `SYSTEM_PROMPT` import/native kuralları manifestten türetilir
+- [x] Validator ve runner aynı manifesti kullanır; typecheck bağımlılıkları sürümlerle eşleşir (controller manifesti `runtime-manifest.json` olarak lock'un yanına koyar; `execute.mjs` export fazında, kullanıcı kodu girmeden önce lock hash'i, kurulu paket sürümleri ve `runtimeVersion` eşleşmesini kontrol eder, uyuşmazlık `runtime_manifest_mismatch`. Runner import'ları ayrıca taramaz: import politikası validator'da. **Runner image'ı yeniden build edilmeli**: `docker build apps/build-worker/runner`; gerçek container'da henüz denenmedi)
+- [x] Capability pack üretimi (tip + kısa not + 2-3 çalışan örnek, sürüme kilitli, manifestle aynı hash): `buildCapabilityPack`, kaynak `apps/shell/capability-pack/` (index.json, NOTES.md, 3 örnek) + `packages/shell-api` tipleri + `runtime.json`; `pack.json` başlığı manifest hash'ini ve dosya özetlerini taşır, `verifyCapabilityPack` farklı runtime, değişmiş/fazla dosyayı reddeder. Örnekler `apps/shell` typecheck'ine dahil ve aynı `validateSources` politikasından geçer (testle sabit)
+- [x] Pack'in agent'a salt okunur verilmesi (workspace okuma sınırlarını genişletmeden): yalnız bellekten, `shell-api/pack/` altında `read_file`/`list_dir` ile; diskte yok, `writeFile` `protected_file` der, `collect()` kaynak listesine girmez, yeni araç yok
+- [x] Manifest doğrulayıcısı için olumlu/olumsuz fixture'lar
 
 ### 3. Ponytail
 - [ ] Kaynak, sürüm/commit, lisans, dosya özetlerini kaydet (Revpact kurulumu başlangıç referansı)
@@ -255,3 +255,9 @@ yapılan değerlendirmenin ve önerilen yönün kaydıdır).
   kullanıcı başına), ayrı tasarım işi.
 - 2026-11-09: Proje yayında değil; geriye dönük uyumluluk, rollback betiği ve deploy sırası gerekmez. `supabase/rollbacks/` kaldırıldı,
   migration'lar gerektiğinde yeniden yazılabilir (yukarıdaki eski kayıtlardaki "geri alma" ifadeleri tarihseldir).
+- 2026-11-09: Bölüm 2 (manifest hattı ve capability pack) kod tarafında bitti. Commit'ler: türetme (`derive.ts`), snapshot/S0 hash
+  sütunu, agent-worker parent doğrulaması, runner sürüm kontrolü, capability pack. Geçici Postgres 17'de tüm migration'lar ve
+  `agent_stages.sql` (yeni N bölümü: hash biçimi, değişmezlik, çocuk-parent hash eşleşmesi, legacy `finish_agent_job`) geçti.
+  Açık/eksik: (1) runner image yeniden build edilip gerçek container'da denenmeli; (2) `queue.integration.ts` (Docker) hâlâ
+  koşulmadı; (3) manifestin `permissions` alanı politika dosyasındaki beyan, gerçek native yapılandırmayla karşılaştırması
+  bölüm 4; (4) `apps/shell/__tests__/shell.test.tsx` 822 ve 825. satırlarda önceden var olan lint (boş satır) hatası verir, bu işle ilgisiz.
