@@ -17,6 +17,7 @@ function fixture(allowPublish = false, allowClarify = false) {
   let busy = false;
   let rpcError: string | undefined;
   let row: Record<string, unknown> | null = null;
+  let afterExpiry: Record<string, unknown> | null = null;
   const calls: unknown[] = [];
 
   const fake = {
@@ -28,6 +29,12 @@ function fixture(allowPublish = false, allowClarify = false) {
     },
     rpc: async (...args: unknown[]) => {
       calls.push(args);
+
+      if (args[0] === "expire_clarifications_locked" && afterExpiry) {
+        row = afterExpiry;
+
+        return { data: 1, error: null };
+      }
 
       if (rpcError) {
         return { data: null, error: { message: rpcError } };
@@ -73,6 +80,9 @@ function fixture(allowPublish = false, allowClarify = false) {
     },
     setRow: (value: Record<string, unknown>) => {
       row = value;
+    },
+    setAfterExpiry: (value: Record<string, unknown>) => {
+      afterExpiry = value;
     },
     setBusy: () => {
       busy = true;
@@ -283,4 +293,36 @@ test("a paused request status carries its fixed reasons and deadline", async () 
 
   assert.equal(response.status, 200);
   assert.equal((await response.json()).status, "awaiting_user");
+});
+
+test("reading a question past its deadline ends it first instead of reporting it as open", async () => {
+  const f = fixture(false, true);
+  f.setRow({ id: rid, status: "awaiting_user", awaiting_until: "2020-01-01T00:00:00Z" });
+  f.setAfterExpiry({ id: rid, status: "failed", error_code: "clarification_expired" });
+
+  const response = await f.handler(
+    new Request(`http://x/requests/${rid}`, { headers: { authorization: "Bearer valid" } }),
+  );
+
+  const json = await response.json();
+  assert.equal(json.status, "failed");
+  assert.equal(json.error_code, "clarification_expired");
+  assert.equal(json.clarification, undefined);
+  assert.ok(f.calls.some((call) => (call as unknown[])[0] === "expire_clarifications_locked"));
+});
+
+test("reading a question before its deadline does not run the expiry", async () => {
+  const f = fixture(false, true);
+  f.setRow({ id: rid, status: "awaiting_user", awaiting_until: "2999-01-01T00:00:00Z" });
+
+  const response = await f.handler(
+    new Request(`http://x/requests/${rid}`, { headers: { authorization: "Bearer valid" } }),
+  );
+
+  assert.equal((await response.json()).status, "awaiting_user");
+
+  assert.equal(
+    f.calls.some((call) => (call as unknown[])[0] === "expire_clarifications_locked"),
+    false,
+  );
 });

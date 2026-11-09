@@ -32,6 +32,8 @@ class Flow extends MemoryService {
 
   events: string[] = [];
 
+  eventFences: unknown[] = [];
+
   baseRpc = this.rpc;
 
   rpc = async (name: string, args: Record<string, unknown>) => {
@@ -61,6 +63,7 @@ class Flow extends MemoryService {
 
     if (name === "append_request_event") {
       this.events.push(String(args.p_code));
+      this.eventFences.push([args.p_job_id, args.p_worker_id]);
 
       return { data: null, error: null };
     }
@@ -206,6 +209,15 @@ test("an unsure plan pauses the request, the answer wakes it, and the pinned fla
     assert.equal(edits, 1);
     assert.ok(editPrompt.includes("the blue home button"));
     assert.equal(service.finished.length, 1);
+
+    // Every progress event carries the job and worker id, so a taken-over worker is refused by the database.
+    assert.ok(service.eventFences.length > 0);
+
+    assert.ok(
+      service.eventFences.every(
+        (f) => (f as unknown[])[0] === JOB && (f as unknown[])[1] === "worker",
+      ),
+    );
   } finally {
     await unlock(out);
     await rm(out, { recursive: true, force: true });

@@ -120,7 +120,16 @@ async function processAgentJobInner(
 
   const report = async (code: string) => {
     trace("request_progress", { code });
-    result(await client.rpc("append_request_event", { p_request_id: requestId, p_code: code }));
+
+    result(
+      await client.rpc("append_request_event", {
+        p_request_id: requestId,
+        p_code: code,
+        p_job_id: job.id,
+        p_worker_id: workerId,
+      }),
+    );
+
     console.log(JSON.stringify({ event: "request_progress", requestId, code }));
   };
 

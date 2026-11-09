@@ -199,14 +199,19 @@ export function backendHandler({
       if (request.method === "GET" && /^\/requests\/[a-f0-9-]+$/i.test(path)) {
         const id = uuid(path.slice("/requests/".length));
 
-        const row = result(
-          await client
-            .from("agent_requests")
-            .select("id,status,result_snapshot_id,result_build_id,error_code,created_at,updated_at")
-            .eq("id", id)
-            .eq("user_id", userId)
-            .maybeSingle(),
-        );
+        const read = async () =>
+          result(
+            await client
+              .from("agent_requests")
+              .select(
+                "id,status,result_snapshot_id,result_build_id,error_code,created_at,updated_at",
+              )
+              .eq("id", id)
+              .eq("user_id", userId)
+              .maybeSingle(),
+          );
+
+        let row = await read();
 
         if (!row) {
           return reply({ error: "not_found" }, 404);
@@ -214,14 +219,28 @@ export function backendHandler({
 
         // A paused request also tells the app what is unclear (fixed words) and until when it can be answered.
         if (row.status === "awaiting_user") {
-          const asked = result(
-            await client
-              .from("request_clarifications")
-              .select("reasons,awaiting_until")
-              .eq("request_id", id)
-              .eq("user_id", userId)
-              .maybeSingle(),
-          );
+          const askedQuery = async () =>
+            result(
+              await client
+                .from("request_clarifications")
+                .select("reasons,awaiting_until")
+                .eq("request_id", id)
+                .eq("user_id", userId)
+                .maybeSingle(),
+            );
+
+          const asked = await askedQuery();
+
+          // Expiry is lazy: a question nobody touched since its deadline is still "awaiting_user" in the table.
+          // End it here so the app never shows (or tries to answer) a dead question.
+          if (asked && Date.parse(asked.awaiting_until) < Date.now()) {
+            result(await client.rpc("expire_clarifications_locked"));
+            row = (await read()) ?? row;
+
+            if (row.status !== "awaiting_user") {
+              return reply(row);
+            }
+          }
 
           return reply({ ...row, clarification: asked });
         }
