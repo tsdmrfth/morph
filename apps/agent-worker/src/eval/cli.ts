@@ -25,7 +25,7 @@ const STAGES = ["plan", "testWriter", "capabilityPack", "ponytail"] as const;
 const USAGE = `Usage:
   node src/eval/cli.ts list
   node src/eval/cli.ts run --arm <name> [--stages plan,testWriter,capabilityPack,ponytail]
-       [--cases id,id] [--category name] [--repeat 1] [--validate runner|static] [--out file] [--dry-run]
+       [--cases id,id] [--category name] [--repeat 1] [--validate runner|static] [--out file] [--dump dir] [--dry-run]
   node src/eval/cli.ts compare <base.json> <candidate.json> [--gate]
 
 The eval is publish-closed: it builds an in-memory parent, calls the model and the local runner, and never
@@ -188,8 +188,21 @@ async function run(values: Record<string, string | boolean | undefined>) {
   const auth = agentAuth(process.env, true);
   await mkdir(outputRoot, { recursive: true });
 
+  // Local debugging only: --dump keeps what the agent left in the workspace, one folder per edit session, in run order.
+  const dump = values.dump ? String(values.dump) : undefined;
+  let sessions = 0;
+
   const edit: AgentTask["edit"] = async (ws, model, prompt, report, session) => {
     await runClaude(ws, auth, model, prompt, report, session);
+
+    if (dump) {
+      const folder = join(resolve(dump), String(++sessions).padStart(3, "0"));
+
+      for (const file of await ws.collect()) {
+        await mkdir(dirname(join(folder, file.path)), { recursive: true });
+        await writeFile(join(folder, file.path), file.bytes);
+      }
+    }
   };
 
   const deps: EvalDeps = {
@@ -249,6 +262,7 @@ async function main() {
       repeat: { type: "string" },
       validate: { type: "string" },
       out: { type: "string" },
+      dump: { type: "string" },
       gate: { type: "boolean" },
       "dry-run": { type: "boolean" },
     },
