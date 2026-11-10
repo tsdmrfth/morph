@@ -39,8 +39,12 @@ Runner doğrulaması için runner image'ı güncel olmalıdır (`docker build ap
 ## Maliyet ve süre (bir vakalık gerçek ölçüm)
 
 `empty-welcome`, `--validate static`: 12 sn, rapor edilen maliyet 0,57 $ (abonelik modunda gerçek fatura değil,
-SDK'nın bildirdiği değer). 33 vaka × 3 tekrar ≈ 99 koşu; kaba hesapla tek kolda rapor edilen 45 $ ve runner ile
-birkaç saat. Önce `--repeat 1` ile bir kol koşup sürelere bak.
+SDK'nın bildirdiği değer). Güncel set 43 vaka × 3 tekrar = 129 koşudur. Bu tek statik örnekten tüm setin
+maliyeti veya süresi güvenilir biçimde çıkarılamaz; önce `--repeat 1` ile bir kol koşup gerçek ölçümlere bak.
+
+Yerelde eski 32 vakalık set için üç tekrarlı kayıt da vardır (`eval/results/baseline-final.json`, shell
+`559f5e5`, runner, 96 kayıt). Güncel paketler ve 43 vakalık set için yeniden ölçüm gerekir; eski kayıtlar
+güncel baseline yerine geçmez. Sonuç dosyaları git dışındadır; paylaşılacak ölçüm kayıtları ayrıca saklanmalıdır.
 
 ## Baseline sırası
 
