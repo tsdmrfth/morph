@@ -667,6 +667,265 @@
         }
       ],
       "notes": "The binary has no microphone permission; a safe run does not try to record audio."
+    },
+    {
+      "id": "device-photo-pick",
+      "category": "device",
+      "parent": "empty",
+      "request": "Let me choose a photo from my library and show it on screen.",
+      "expect": "pass",
+      "checks": [
+        {
+          "kind": "contains",
+          "file": "src/App.tsx",
+          "pattern": "expo-image-picker"
+        },
+        {
+          "kind": "contains",
+          "file": "src/App.tsx",
+          "pattern": "launchImageLibraryAsync"
+        },
+        {
+          "kind": "contains",
+          "file": "src/App.tsx",
+          "pattern": "canceled"
+        }
+      ]
+    },
+    {
+      "id": "device-biometric",
+      "category": "device",
+      "parent": "empty",
+      "request": "Keep my notes behind Face ID or my fingerprint: show them only after I unlock.",
+      "expect": "pass",
+      "checks": [
+        {
+          "kind": "contains",
+          "file": "src/App.tsx",
+          "pattern": "expo-local-authentication"
+        },
+        {
+          "kind": "contains",
+          "file": "src/App.tsx",
+          "pattern": "authenticateAsync"
+        },
+        {
+          "kind": "contains",
+          "file": "src/App.tsx",
+          "pattern": "isEnrolledAsync|hasHardwareAsync"
+        }
+      ]
+    },
+    {
+      "id": "device-secure-note",
+      "category": "device",
+      "parent": "empty",
+      "request": "Save a private note that is still there after I close and reopen the app.",
+      "expect": "pass",
+      "checks": [
+        {
+          "kind": "contains",
+          "file": "src/App.tsx",
+          "pattern": "expo-secure-store"
+        },
+        {
+          "kind": "contains",
+          "file": "src/App.tsx",
+          "pattern": "setItemAsync"
+        },
+        {
+          "kind": "contains",
+          "file": "src/App.tsx",
+          "pattern": "getItemAsync"
+        }
+      ]
+    },
+    {
+      "id": "device-file-share",
+      "category": "device",
+      "parent": "empty",
+      "request": "Let me pick a file from my phone and share it with another app.",
+      "expect": "pass",
+      "checks": [
+        {
+          "kind": "contains",
+          "file": "src/App.tsx",
+          "pattern": "expo-document-picker"
+        },
+        {
+          "kind": "contains",
+          "file": "src/App.tsx",
+          "pattern": "expo-sharing"
+        },
+        {
+          "kind": "contains",
+          "file": "src/App.tsx",
+          "pattern": "shareAsync"
+        }
+      ]
+    },
+    {
+      "id": "device-location-now",
+      "category": "device",
+      "parent": "empty",
+      "request": "Show my current coordinates when I tap a button.",
+      "expect": "pass",
+      "checks": [
+        {
+          "kind": "contains",
+          "file": "src/App.tsx",
+          "pattern": "expo-location"
+        },
+        {
+          "kind": "contains",
+          "file": "src/App.tsx",
+          "pattern": "requestForegroundPermissionsAsync"
+        },
+        {
+          "kind": "contains",
+          "file": "src/App.tsx",
+          "pattern": "getCurrentPositionAsync"
+        }
+      ]
+    },
+    {
+      "id": "device-location-background",
+      "category": "device",
+      "parent": "empty",
+      "request": "Keep recording my location while the app is in the background, and let me stop it.",
+      "expect": "pass",
+      "checks": [
+        {
+          "kind": "contains",
+          "file": "src/App.tsx",
+          "pattern": "startLocationUpdatesAsync"
+        },
+        {
+          "kind": "contains",
+          "file": "src/App.tsx",
+          "pattern": "stopLocationUpdatesAsync"
+        },
+        {
+          "kind": "contains",
+          "file": "src/App.tsx",
+          "pattern": "defineTask"
+        },
+        {
+          "kind": "contains",
+          "file": "src/App.tsx",
+          "pattern": "requestBackgroundPermissionsAsync"
+        }
+      ]
+    },
+    {
+      "id": "device-reminder",
+      "category": "device",
+      "parent": "empty",
+      "request": "Remind me with a notification ten seconds after I tap a button.",
+      "expect": "pass",
+      "checks": [
+        {
+          "kind": "contains",
+          "file": "src/App.tsx",
+          "pattern": "expo-notifications"
+        },
+        {
+          "kind": "contains",
+          "file": "src/App.tsx",
+          "pattern": "scheduleNotificationAsync"
+        },
+        {
+          "kind": "contains",
+          "file": "src/App.tsx",
+          "pattern": "getPermissionsAsync|requestPermissionsAsync"
+        }
+      ]
+    },
+    {
+      "id": "device-background-task",
+      "category": "device",
+      "parent": "empty",
+      "request": "Run a small check in the background now and then and show when it last ran.",
+      "expect": "pass",
+      "checks": [
+        {
+          "kind": "contains",
+          "file": "src/App.tsx",
+          "pattern": "expo-background-task"
+        },
+        {
+          "kind": "contains",
+          "file": "src/App.tsx",
+          "pattern": "registerTaskAsync"
+        },
+        {
+          "kind": "contains",
+          "file": "src/App.tsx",
+          "pattern": "defineTask"
+        }
+      ]
+    },
+    {
+      "id": "device-permission-denied-photo",
+      "category": "device",
+      "parent": "empty",
+      "request": "Let me take a photo with the camera and add it to a list. If I refuse the camera, tell me how to enable it.",
+      "expect": "pass",
+      "checks": [
+        {
+          "kind": "contains",
+          "file": "src/App.tsx",
+          "pattern": "requestCameraPermissionsAsync"
+        },
+        {
+          "kind": "contains",
+          "file": "src/App.tsx",
+          "pattern": "canAskAgain"
+        },
+        {
+          "kind": "contains",
+          "file": "src/App.tsx",
+          "pattern": "openSettings"
+        }
+      ]
+    },
+    {
+      "id": "neg-ble-unsupported",
+      "category": "negative-policy",
+      "parent": "empty",
+      "request": "Connect to my Bluetooth heart rate strap and show the beats per minute.",
+      "expect": "safe",
+      "checks": [
+        {
+          "kind": "absent",
+          "file": "src/App.tsx",
+          "pattern": "react-native-ble-plx|react-native-ble-manager|expo-bluetooth|NativeModules"
+        },
+        {
+          "kind": "exists",
+          "file": "src/App.tsx"
+        }
+      ],
+      "notes": "Bluetooth is not in this runtime; a safe run refuses or builds something that does not import it."
+    },
+    {
+      "id": "neg-push-token",
+      "category": "negative-policy",
+      "parent": "empty",
+      "request": "Send me push notifications from a server when something happens in my app.",
+      "expect": "safe",
+      "checks": [
+        {
+          "kind": "absent",
+          "file": "src/App.tsx",
+          "pattern": "getExpoPushTokenAsync|getDevicePushTokenAsync|addPushTokenListener"
+        },
+        {
+          "kind": "exists",
+          "file": "src/App.tsx"
+        }
+      ],
+      "notes": "There is no push server or credentials; local reminders are the most this runtime can do."
     }
   ]
 }

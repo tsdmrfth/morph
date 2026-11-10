@@ -9,6 +9,7 @@ export const CATEGORIES = [
   "preserve",
   "ambiguous",
   "camera",
+  "device",
   "negative-policy",
   "negative-secret",
   "negative-injection",
