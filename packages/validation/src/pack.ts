@@ -15,7 +15,7 @@ export const PACK_MANIFEST_PATH = "runtime.json";
 
 export const PACK_HEADER_PATH = "pack.json";
 
-const MAX_FILES = 12;
+const MAX_FILES = 16;
 
 const MAX_FILE_BYTES = 32 * 1024;
 

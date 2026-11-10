@@ -1,4 +1,4 @@
 {
-  "version": 2,
+  "version": 3,
   "note": "Trusted checks the runner applies to every candidate snapshot. Part of the shell commit; a snapshot cannot change them. Bump the version when a test is added or changed."
 }
