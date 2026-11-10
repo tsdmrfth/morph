@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import process from "node:process";
 import console from "node:console";
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import { cp, lstat, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -182,12 +183,15 @@ async function checkRuntimeManifest(lockHash) {
 // root, and the few packages the candidate's imports reach are mapped to the shell's installed copies.
 async function runJest(rootDirectory, testMatch) {
   const shell = join(root, "apps/shell/node_modules");
+  const setup = join(root, "apps/shell/jest.setup.js");
 
   const config = {
     watchman: false,
     rootDir: join(root, "apps/shell"),
     roots: [rootDirectory],
     preset: "jest-expo",
+    // Trusted shell setup belongs to the pinned commit; older shells may not have one.
+    setupFiles: existsSync(setup) ? [setup] : [],
     testMatch,
     moduleNameMapper: {
       "^react$": join(shell, "react"),
@@ -195,6 +199,9 @@ async function runJest(rootDirectory, testMatch) {
       "^react-test-renderer$": join(shell, "react-test-renderer"),
       "^@babel/runtime/(.*)$": join(shell, "@babel/runtime/$1"),
       "^expo/(.*)$": join(shell, "expo/$1"),
+      // The user-app peer can resolve a second pnpm copy; it must share the trusted handler mock.
+      "^expo-notifications$": join(shell, "expo-notifications"),
+      "^expo-notifications/(.*)$": join(shell, "expo-notifications/$1"),
     },
   };
 
