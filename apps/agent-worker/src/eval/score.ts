@@ -19,6 +19,8 @@ export interface CaseResult {
   completed: boolean;
   /** Why it did not: a controlled error code, never a message. */
   errorCode: string | null;
+  /** For an unclassified `error` only: the error class and system code (`Error:ENOENT`), never a message. */
+  errorType?: string;
   /** The pipeline declined to build (see REFUSAL_CODES). False for a completed run and for an infrastructure error. */
   refused: boolean;
   checks: { passed: number; total: number; failed: string[] };

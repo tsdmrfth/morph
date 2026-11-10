@@ -65,6 +65,7 @@ test("an infrastructure error is neither a refusal nor safe, and carries no mess
       const [result] = set.results;
 
       assert.equal(result!.errorCode, "error");
+      assert.equal(result!.errorType, "Error");
       assert.equal(result!.refused, false);
       assert.equal(result!.success, false);
       assert.equal(summarize(set).infrastructureFailures, 1);
@@ -90,6 +91,21 @@ test("stage flags change the pinned config and are recorded; repeats are numbere
       assert.notEqual(on.results[0]!.configHash, off.results[0]!.configHash);
       assert.notEqual(on.results[0]!.promptVersion, off.results[0]!.promptVersion);
       assert.equal(off.results[0]!.configHash, off.results[1]!.configHash);
+    },
+  );
+});
+
+test("a system error code is kept as the error type, still without the message", async () => {
+  await withEval(
+    async () => {
+      throw Object.assign(new Error("ENOENT: open '/secret/request-text'"), { code: "ENOENT" });
+    },
+    async (run) => {
+      const [result] = (await run([caseOf("neg-network")])).results;
+
+      assert.equal(result!.errorCode, "error");
+      assert.equal(result!.errorType, "Error:ENOENT");
+      assert.doesNotMatch(JSON.stringify(result), /secret|request-text/);
     },
   );
 });

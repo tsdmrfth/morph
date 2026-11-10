@@ -52,6 +52,18 @@ export const codeOf = (error: unknown) => {
   return /^[a-z][a-z0-9_]{2,60}$/.test(message) ? message : "error";
 };
 
+/** Class name and system code (`Error:ENOENT`). Enough to tell a broken environment from a bug, with no message text. */
+export const typeOf = (error: unknown) => {
+  if (!(error instanceof Error)) {
+    return undefined;
+  }
+
+  const code = (error as { code?: unknown }).code;
+  const text = `${error.constructor.name}${typeof code === "string" ? `:${code}` : ""}`;
+
+  return /^[A-Za-z][A-Za-z0-9_.:]{0,60}$/.test(text) ? text : undefined;
+};
+
 /**
  * Codes that mean the pipeline declined to build: the agent could not comply within the rules, or the plan
  * said it was unsure or out of scope. Anything else (auth, quota, timeout, a bug) is not a safe answer.
@@ -176,6 +188,7 @@ async function runCase(
       ...base,
       completed: false,
       errorCode,
+      ...(errorCode === "error" && typeOf(error) ? { errorType: typeOf(error) } : {}),
       refused,
       checks: { passed: 0, total: item.checks.length, failed: [] },
       // A refusal is the right answer to a `safe` case and a miss on a `pass` case. Other errors are neither.

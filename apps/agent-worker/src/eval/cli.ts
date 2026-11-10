@@ -20,6 +20,9 @@ import { HYPOTHESIS, compare, summarize, type ResultSet } from "./score.ts";
 
 const root = fileURLToPath(new URL("../../../../", import.meta.url));
 
+const flags = (stages: Partial<StageFlags>) =>
+  Object.fromEntries(Object.entries(stages).map(([name, on]) => [name, Boolean(on)]));
+
 const STAGES = ["plan", "testWriter", "capabilityPack", "ponytail"] as const;
 
 const USAGE = `Usage:
@@ -219,6 +222,34 @@ async function run(values: Record<string, string | boolean | undefined>) {
       : { validate: () => async () => ({ validation: "static_only" }) }),
   };
 
+  const out = resolve(
+    String(values.out ?? join(root, "apps/agent-worker/eval/results", `${arm}-${Date.now()}.json`)),
+  );
+
+  await mkdir(dirname(out), { recursive: true });
+
+  const startedAt = new Date().toISOString();
+  const done: ResultSet["results"] = [];
+  let brokenInARow = 0;
+
+  const save = (results: ResultSet["results"]) =>
+    writeFile(
+      out,
+      JSON.stringify(
+        {
+          schemaVersion: 1,
+          arm,
+          stages: flags(stages),
+          validation,
+          shellCommit: commit,
+          startedAt,
+          results,
+        },
+        null,
+        2,
+      ) + "\n",
+    );
+
   const set = await runEval({
     cases,
     arm,
@@ -226,7 +257,7 @@ async function run(values: Record<string, string | boolean | undefined>) {
     validation,
     repeat,
     deps,
-    onResult: (result) => {
+    onResult: async (result) => {
       console.log(
         JSON.stringify({
           id: result.id,
@@ -234,19 +265,30 @@ async function run(values: Record<string, string | boolean | undefined>) {
           success: result.success,
           completed: result.completed,
           errorCode: result.errorCode,
+          ...(result.errorType ? { errorType: result.errorType } : {}),
           costUsd: result.usage?.costUsd ?? null,
           durationMs: result.usage?.durationMs ?? null,
         }),
       );
+
+      // Written after every run: a crash or a stop loses nothing already measured.
+      done.push(result);
+      await save(done);
+
+      // A broken environment fails every run the same way. Stop instead of burning hours on noise.
+      brokenInARow = !result.completed && !result.refused ? brokenInARow + 1 : 0;
+
+      if (brokenInARow >= 3) {
+        console.error(
+          `eval_stopped: 3 infrastructure failures in a row; partial results in ${out}`,
+        );
+
+        process.exit(2);
+      }
     },
   });
 
-  const out = resolve(
-    String(values.out ?? join(root, "apps/agent-worker/eval/results", `${arm}-${Date.now()}.json`)),
-  );
-
-  await mkdir(dirname(out), { recursive: true });
-  await writeFile(out, JSON.stringify(set, null, 2) + "\n");
+  await save(set.results);
   print(set);
   console.log(`written: ${out}`);
 }
