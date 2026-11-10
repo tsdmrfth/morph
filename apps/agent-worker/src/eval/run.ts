@@ -58,8 +58,10 @@ export const typeOf = (error: unknown) => {
     return undefined;
   }
 
-  const code = (error as { code?: unknown }).code;
-  const text = `${error.constructor.name}${typeof code === "string" ? `:${code}` : ""}`;
+  const { code, kind } = error as { code?: unknown; kind?: unknown };
+  // `kind` is a fixed word of the agent error class (authentication, rate_limit, timeout, execution).
+  const part = typeof kind === "string" ? kind : code;
+  const text = `${error.constructor.name}${typeof part === "string" ? `:${part}` : ""}`;
 
   return /^[A-Za-z][A-Za-z0-9_.:]{0,60}$/.test(text) ? text : undefined;
 };
