@@ -18,11 +18,14 @@ export type TestsInvalidReason =
 
 export class TestsValidationError extends Error {
   readonly reason: TestsInvalidReason;
+  /** Which rule fired: a keyword or module name from the policy check, never test text. */
+  readonly detail?: string;
 
-  constructor(reason: TestsInvalidReason) {
+  constructor(reason: TestsInvalidReason, detail?: string) {
     super("agent_tests_invalid");
     this.name = "TestsValidationError";
     this.reason = reason;
+    this.detail = detail;
   }
 }
 
@@ -59,9 +62,12 @@ const PATH = /^tests\/AC([1-9]|1[0-2])-[a-z0-9-]{1,40}\.test\.tsx$/;
 const TEST_ID = /^[a-z][a-z0-9-]{0,39}$/;
 const sha256 = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
 
-const fail = (reason: TestsInvalidReason): never => {
-  throw new TestsValidationError(reason);
+const fail = (reason: TestsInvalidReason, detail?: string): never => {
+  throw new TestsValidationError(reason, detail);
 };
+
+/** Module specifiers and keywords only, shortened to what the trace allows. */
+const word = (value: string) => value.replace(/[^a-zA-Z0-9_.-]+/g, ":").slice(0, 80);
 
 function exactKeys(value: unknown, keys: readonly string[]): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -99,15 +105,21 @@ export function checkTestSource(raw: string): void {
     fail("content");
   }
 
-  if (FORBIDDEN.test(content)) {
-    fail("policy");
+  const forbidden = FORBIDDEN.exec(content);
+
+  if (forbidden) {
+    fail("policy", `forbidden:${word(forbidden[0])}`);
   }
 
   const sources = [...content.matchAll(/\bfrom\s*(["'])([^"']*)\1/g)].map((match) => match[2]!);
   const bare = [...content.matchAll(/^\s*import\s*(["'])([^"']*)\1/gm)];
 
-  if (bare.length || sources.some((source) => !IMPORT_SOURCES.has(source))) {
-    fail("policy");
+  const badSource = bare.length
+    ? bare[0]![2]!
+    : sources.find((source) => !IMPORT_SOURCES.has(source));
+
+  if (badSource !== undefined) {
+    fail("policy", `import:${word(badSource)}`);
   }
 }
 

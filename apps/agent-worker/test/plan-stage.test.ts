@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { Budget } from "../src/budget.ts";
 import { AgentEditError } from "../src/failures.ts";
 import { PlanDependencyError, PlanUncertainError, PlanValidationError } from "../src/plan.ts";
-import { PLAN_PROFILE, planProfile } from "../src/profiles.ts";
+import { PLAN_PROFILE, planProfile, TEST_PROFILE } from "../src/profiles.ts";
 import { hash, inventory } from "../src/snapshot.ts";
 import { generateSnapshot, type AgentTask } from "../src/workflow.ts";
 import { withTrace } from "../../build-worker/src/trace.ts";
@@ -242,6 +242,14 @@ test("the planner is told the allowed imports and to prefer them over new packag
   assert.match(prompt, /Imports: .*react-native/);
   assert.match(prompt, /must NOT be listed in packages/);
   assert.match(prompt, /expo-secure-store/);
+});
+
+test("the test writer is told what its files may not mention and how to wait for async work", () => {
+  for (const word of ["setImmediate", "process", "global", "require", "fetch"]) {
+    assert.ok(TEST_PROFILE.systemPrompt.includes(word), word);
+  }
+
+  assert.match(TEST_PROFILE.systemPrompt, /await act\(async \(\) => \{ await Promise\.resolve\(\); \}\)/);
 });
 
 test("the flag on without a plan session fails closed before anything starts", async () => {

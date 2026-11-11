@@ -774,6 +774,7 @@ export async function generateSnapshot(task: AgentTask) {
             model,
             outcome: "invalid",
             reason: error.reason,
+            detail: error.detail,
             failure: "tests",
             retry: round,
             configHash: runConfig.configHash,
