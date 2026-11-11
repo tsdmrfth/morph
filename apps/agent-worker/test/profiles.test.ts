@@ -129,6 +129,9 @@ test("the code profile keeps today's tools, limits and prompt", async () => {
       assert.deepEqual(options.allowedTools, TOOL_NAMES);
       assert.equal(options.maxTurns, 16);
       assert.equal(options.systemPrompt, SYSTEM_PROMPT);
+      // Only the workspace server: an account login's own connectors must never reach a session.
+      assert.equal(options.strictMcpConfig, true);
+      assert.equal(options.env?.ENABLE_CLAUDEAI_MCP_SERVERS, "false");
     }
   });
 

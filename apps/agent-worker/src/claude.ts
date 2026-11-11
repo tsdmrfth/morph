@@ -111,6 +111,8 @@ export function claudeOptions(
     settingSources: [],
     permissionMode: "dontAsk",
     mcpServers: { workspace: server },
+    // Only the workspace server above: never the account's own connectors or on-disk MCP configuration.
+    strictMcpConfig: true,
     persistSession: false,
     maxTurns: profile.maxTurns,
     hooks: {
@@ -222,7 +224,14 @@ async function runClaudeSession(
       trace("sdk_message", { messageType: message.type });
 
       if (message.type === "system" && message.subtype === "init") {
-        if (message.tools.some((name) => !allowed.includes(name))) {
+        const unexpected = message.tools.filter((name) => !allowed.includes(name));
+
+        if (unexpected.length) {
+          // Tool names are identifiers, not user content; the trace drops anything that is not a plain word.
+          for (const name of unexpected.slice(0, 10)) {
+            trace("unexpected_agent_tool", { tool: name });
+          }
+
           throw new Error("unexpected_agent_tool");
         }
       }
