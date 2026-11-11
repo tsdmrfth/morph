@@ -1,4 +1,5 @@
 import {
+  importPolicy,
   validateSources,
   verifyCapabilityPack,
   type CapabilityPack,
@@ -14,7 +15,7 @@ import type { SessionUsage } from "./claude.ts";
 import { FeedbackLog } from "./feedback.ts";
 import { compileSignature, escalate, MODELS } from "./routing.ts";
 import { loadPonytail } from "./ponytail.ts";
-import { codeProfile, PLAN_PROFILE, TEST_PROFILE, type StageProfile } from "./profiles.ts";
+import { codeProfile, planProfile, TEST_PROFILE, type StageProfile } from "./profiles.ts";
 import { createRunConfig, type RunConfig, type StageFlags } from "./runconfig.ts";
 import {
   PlanDependencyError,
@@ -213,6 +214,8 @@ export async function generateSnapshot(task: AgentTask) {
   const metrics = new RunMetrics();
   // Loaded once, hash-checked, and used for every session of the run, so repair attempts get the same text.
   const ponytail = task.stages?.ponytail ? loadPonytail() : undefined;
+  const planStageProfile = planProfile(task.parent.runtimeManifest);
+  const allowedPackages = importPolicy(task.parent.runtimeManifest).value;
   const profile = codeProfile(task.parent.runtimeManifest, Boolean(pack), ponytail?.text); // The coding stage; the others pick their own profile.
 
   // Pinned once, before the first session. Repair attempts read it but nothing can change it.
@@ -534,7 +537,7 @@ export async function generateSnapshot(task: AgentTask) {
     try {
       const parsed = parsePlan(JSON.stringify(saved.plan), task.parent.files);
 
-      return planBlock(parsed) ? undefined : parsed;
+      return planBlock(parsed, allowedPackages) ? undefined : parsed;
     } catch {
       return undefined;
     }
@@ -639,14 +642,14 @@ export async function generateSnapshot(task: AgentTask) {
         ...(retry ? { retry } : {}),
       });
 
-      const raw = await stageSession("plan", model, PLAN_PROFILE, (timeoutMs) =>
+      const raw = await stageSession("plan", model, planStageProfile, (timeoutMs) =>
         task.plan!(
           workspace,
           model,
           prompt,
           {
             timeoutMs,
-            profile: PLAN_PROFILE,
+            profile: planStageProfile,
             signal: task.signal,
             usage: (usage) => metrics.add(usage),
           },
@@ -690,7 +693,7 @@ export async function generateSnapshot(task: AgentTask) {
         continue;
       }
 
-      const blocked = planBlock(parsed);
+      const blocked = planBlock(parsed, allowedPackages);
       const summary = planSummary(parsed);
 
       trace("agent_plan_completed", {

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { Budget } from "../src/budget.ts";
 import { AgentEditError } from "../src/failures.ts";
 import { PlanDependencyError, PlanUncertainError, PlanValidationError } from "../src/plan.ts";
-import { PLAN_PROFILE } from "../src/profiles.ts";
+import { PLAN_PROFILE, planProfile } from "../src/profiles.ts";
 import { hash, inventory } from "../src/snapshot.ts";
 import { generateSnapshot, type AgentTask } from "../src/workflow.ts";
 import { withTrace } from "../../build-worker/src/trace.ts";
@@ -220,6 +220,28 @@ test("a plan that needs a package fails with agent_plan_needs_dependency", async
   } finally {
     await r.cleanup();
   }
+});
+
+test("a plan that lists only packages the runtime already allows is not a dependency block", async () => {
+  const r = await run({
+    stages: { plan: true },
+    plan: async () => plan({ packages: [{ name: "react-native", reason: "already allowed" }] }),
+  });
+
+  try {
+    await r.promise;
+    assert.equal(events(r.records, "agent_plan_completed")[0]!.outcome, "valid");
+  } finally {
+    await r.cleanup();
+  }
+});
+
+test("the planner is told the allowed imports and to prefer them over new packages", () => {
+  const prompt = planProfile().systemPrompt;
+
+  assert.match(prompt, /Imports: .*react-native/);
+  assert.match(prompt, /must NOT be listed in packages/);
+  assert.match(prompt, /expo-secure-store/);
 });
 
 test("the flag on without a plan session fails closed before anything starts", async () => {

@@ -254,18 +254,26 @@ export function parsePlan(raw: string, parent: readonly Pick<Source, "path">[]):
   };
 }
 
+/** Packages the plan lists that the runtime does not already allow; an allowed one is not a new dependency. */
+export function newPackages(plan: Plan, allowed?: ReadonlySet<string>): PlanPackage[] {
+  return allowed ? plan.packages.filter((item) => !allowed.has(item.name)) : plan.packages;
+}
+
 /** What stops a run from coding off this plan, if anything. Unsure comes first: a question beats a refusal. */
-export function planBlock(plan: Plan): "uncertain" | "dependency" | undefined {
+export function planBlock(
+  plan: Plan,
+  allowed?: ReadonlySet<string>,
+): "uncertain" | "dependency" | undefined {
   if (plan.uncertain.flag) {
     return "uncertain";
   }
 
-  return plan.packages.length > 0 ? "dependency" : undefined;
+  return newPackages(plan, allowed).length > 0 ? "dependency" : undefined;
 }
 
 /** The run may code from a plan only when the planner is sure and wants no new dependency. */
-export function planBlocksCoding(plan: Plan): boolean {
-  return planBlock(plan) !== undefined;
+export function planBlocksCoding(plan: Plan, allowed?: ReadonlySet<string>): boolean {
+  return planBlock(plan, allowed) !== undefined;
 }
 
 /** Counts only: what a stored record or trace may say about a plan. */

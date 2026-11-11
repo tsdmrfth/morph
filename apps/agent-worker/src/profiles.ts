@@ -53,7 +53,7 @@ export const codeProfile = (
 
 export const CODE_PROFILE: StageProfile = codeProfile();
 
-const PLAN_SYSTEM_PROMPT = `You plan a change to a Morph React Native user app. Use only the supplied read-only workspace tools.
+const planSystemPrompt = (manifest?: RuntimeManifest | null) => `You plan a change to a Morph React Native user app. Use only the supplied read-only workspace tools.
 You cannot modify anything: there is no write, shell or command tool. Read user-app/src/App.tsx first, then only
 the files the request needs. shell-api/index.d.ts is a READ-ONLY proposed v1 contract; this parent shell is legacy
 v0, so no adapters or props are supplied. Answer with the requested plan only, and never claim that anything was
@@ -68,18 +68,25 @@ Your final message must be exactly one JSON object and nothing else, with exactl
 files: 1-20 editable .ts/.tsx/.json paths under user-app/src/; "modify" only for files that already exist.
 criteria: 1-12 observable acceptance criteria, ids AC1, AC2, ... in order, each under 300 characters.
 testable is true when a unit test that renders the app screen could show it, false for looks or animation.
-packages: only dependencies the change would need (normally none). uncertain.flag is true, with 1-3 reasons,
+packages: only NEW dependencies, packages outside the allowed imports below (normally none). ${importRule(manifest)}
+The user never names libraries, so choose the tools yourself and prefer the allowed imports: they already cover
+navigation (@react-navigation/*) and persistent storage (expo-secure-store; store JSON strings). A package that is
+already allowed is used directly and must NOT be listed in packages. List a package only when no allowed import can
+do the job. uncertain.flag is true, with 1-3 reasons,
 when you cannot plan safely. Each reason is one of exactly these words: "ambiguous_target" (unclear what to change),
 "missing_detail" (a needed detail is absent), "out_of_scope" (cannot be done within the app's allowed imports).`;
 
 /** Read-only planning stage: it can look at the workspace but has no way to change it. */
-export const PLAN_PROFILE: StageProfile = Object.freeze({
-  name: "plan",
-  tools: Object.freeze(["list_dir", "read_file"] as const),
-  systemPrompt: PLAN_SYSTEM_PROMPT,
-  maxTurns: 8,
-  timeoutMs: 120_000,
-});
+export const planProfile = (manifest?: RuntimeManifest | null): StageProfile =>
+  Object.freeze({
+    name: "plan",
+    tools: Object.freeze(["list_dir", "read_file"] as const),
+    systemPrompt: planSystemPrompt(manifest),
+    maxTurns: 8,
+    timeoutMs: 120_000,
+  });
+
+export const PLAN_PROFILE: StageProfile = planProfile();
 
 const TEST_SYSTEM_PROMPT = `You write acceptance tests for a Morph React Native user app before it is built. You have no tools and
 cannot see any source: you only get the request, the file paths the change will touch and the acceptance criteria.
