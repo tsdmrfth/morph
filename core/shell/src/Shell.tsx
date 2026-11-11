@@ -4,6 +4,7 @@ import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { UserAppBoundary } from "./UserAppBoundary";
 import { AuthProvider, isPastSignIn, useAuth } from "./AuthProvider";
 import { AuthPanel } from "./AuthPanel";
+import { MorphMark } from "./MorphMark";
 import type { MobileAuthClient } from "./mobileAuth";
 import { RequestOverlay } from "./RequestOverlay";
 
@@ -51,9 +52,12 @@ function AuthGate({ children }: { children: ReactNode }) {
         contentContainerStyle={authStyles.content}
         showsVerticalScrollIndicator={false}
       >
-        <View style={authStyles.brand} accessibilityElementsHidden importantForAccessibility="no">
-          <View style={authStyles.brandDot} />
-          <Text style={authStyles.brandName}>Morph</Text>
+        <View style={authStyles.emblem}>
+          <View style={authStyles.emblemMark}>
+            <View style={authStyles.emblemScale}>
+              <MorphMark />
+            </View>
+          </View>
         </View>
         <Text accessibilityRole="header" style={authStyles.title}>
           Welcome back.
@@ -73,10 +77,30 @@ const gate = {
 };
 
 const authStyles = StyleSheet.create({
-  content: { flexGrow: 1, justifyContent: "center", paddingHorizontal: 28, paddingVertical: 40 },
-  brand: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 36 },
-  brandDot: { width: 14, height: 14, borderRadius: 7, backgroundColor: gate.accent },
-  brandName: { color: gate.ink, fontSize: 17, fontWeight: "700", letterSpacing: 0.4 },
-  title: { color: gate.plum, fontSize: 36, fontWeight: "700", letterSpacing: -0.5 },
-  subtitle: { color: gate.muted, fontSize: 16, lineHeight: 23, marginTop: 8, marginBottom: 32 },
+  content: { flexGrow: 1, paddingHorizontal: 28, paddingTop: 72, paddingBottom: 40 },
+  emblem: { alignItems: "center", marginBottom: 40 },
+  emblemMark: {
+    width: 104,
+    height: 104,
+    borderRadius: 52,
+    backgroundColor: gate.ink,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  emblemScale: { transform: [{ scale: 1.9 }] },
+  title: {
+    color: gate.plum,
+    fontSize: 36,
+    fontWeight: "700",
+    letterSpacing: -0.5,
+    textAlign: "center",
+  },
+  subtitle: {
+    color: gate.muted,
+    fontSize: 16,
+    lineHeight: 23,
+    marginTop: 8,
+    marginBottom: 32,
+    textAlign: "center",
+  },
 });
