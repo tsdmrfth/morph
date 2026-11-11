@@ -159,3 +159,8 @@ export function AuthProvider({
 export function useAuth() {
   return useContext(AuthContext);
 }
+
+/** The shell shows the sign-in screen (and no Morph overlay) in every state except these two. */
+export function isPastSignIn(status: AuthState["status"]) {
+  return status === "unconfigured" || status === "signedIn";
+}

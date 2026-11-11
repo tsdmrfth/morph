@@ -195,6 +195,8 @@ test("verified login mounts UserApp; signout removes it and backend stays disabl
   });
 
   expect(tree.root.findAllByProps({ testID: "private-app" })).toHaveLength(0);
+  // The sign-in screen stands alone: no Morph launcher until the user is signed in.
+  expect(tree.root.findAllByProps({ testID: "morph-overlay" })).toHaveLength(0);
 
   await act(async () => {
     tree.root.findByProps({ testID: "auth-email" }).props.onChangeText("test@example.invalid");

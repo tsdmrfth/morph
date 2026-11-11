@@ -12,7 +12,7 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useAuth } from "./AuthProvider";
+import { isPastSignIn, useAuth } from "./AuthProvider";
 import { MorphMark } from "./MorphMark";
 import { RequestPanel } from "./RequestPanel";
 import { useMotionAllowed } from "./useMotionAllowed";
@@ -58,6 +58,19 @@ export function RequestOverlay() {
 
     return () => subscription.remove();
   }, [open]);
+
+  // The sign-in screen stands alone: no launcher and no open panel while it is shown.
+  const hidden = !isPastSignIn(auth.status);
+
+  useEffect(() => {
+    if (hidden) {
+      close();
+    }
+  }, [hidden]);
+
+  if (hidden) {
+    return null;
+  }
 
   return (
     <KeyboardAvoidingView
