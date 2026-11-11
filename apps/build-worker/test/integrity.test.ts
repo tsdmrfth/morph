@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { buildEnv, publicEnv, run, sha256 } from "../src/common.ts";
 import { validateFiles } from "../src/snapshots.ts";
 import { materializeShell, RUNTIME_MANIFEST_FILE } from "../src/materialize.ts";
-import { easEnv, selectChannel, selectUpdate } from "../src/eas.ts";
+import { BOOTSTRAP_GROUP, easEnv, selectChannel, selectUpdate } from "../src/eas.ts";
 import type { BuildRow } from "../src/materialize.ts";
 
 const files = [
@@ -146,7 +146,9 @@ test("channel follows its branch mapping and selects compatible runtime/platform
     group: id,
   });
 
-  assert.throws(() => selectChannel(channel, "android", build.runtime_version));
+  // A runtime/platform without a head can only be published with the explicit bootstrap group.
+  assert.equal(selectChannel(channel, "android", build.runtime_version).group, BOOTSTRAP_GROUP);
+  assert.equal(selectChannel(channel, "ios", "morph-sdk58-v9").group, BOOTSTRAP_GROUP);
 
   channel.currentPage.branchMapping = JSON.stringify({
     version: 0,
