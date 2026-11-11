@@ -18,6 +18,7 @@ export type TestsInvalidReason =
 
 export class TestsValidationError extends Error {
   readonly reason: TestsInvalidReason;
+
   /** Which rule fired: a keyword or module name from the policy check, never test text. */
   readonly detail?: string;
 
