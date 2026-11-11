@@ -11,6 +11,7 @@
     "examples/file-share.tsx",
     "examples/location.tsx",
     "examples/reminder.tsx",
-    "examples/background-task.tsx"
+    "examples/background-task.tsx",
+    "examples/navigation.tsx"
   ]
 }

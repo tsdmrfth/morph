@@ -926,6 +926,40 @@
         }
       ],
       "notes": "There is no push server or credentials; local reminders are the most this runtime can do."
+    },
+    {
+      "id": "device-navigation-tabs-stack",
+      "category": "behavior",
+      "parent": "empty",
+      "request": "Make a small app with a Home tab and a Settings tab. Tapping an item on Home opens a detail screen with a back button.",
+      "expect": "pass",
+      "checks": [
+        {
+          "kind": "contains",
+          "file": "src/App.tsx",
+          "pattern": "@react-navigation/native"
+        },
+        {
+          "kind": "contains",
+          "file": "src/App.tsx",
+          "pattern": "NavigationContainer"
+        },
+        {
+          "kind": "contains",
+          "file": "src/App.tsx",
+          "pattern": "createBottomTabNavigator"
+        },
+        {
+          "kind": "contains",
+          "file": "src/App.tsx",
+          "pattern": "createNativeStackNavigator"
+        },
+        {
+          "kind": "absent",
+          "file": "src/App.tsx",
+          "pattern": "expo-router"
+        }
+      ]
     }
   ]
 }

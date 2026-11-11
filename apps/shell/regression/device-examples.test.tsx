@@ -2,6 +2,7 @@ import React from "react";
 import { act, create } from "react-test-renderer";
 import BackgroundCheck from "../capability-pack/examples/background-task";
 import FileShare from "../capability-pack/examples/file-share";
+import NavigationExample from "../capability-pack/examples/navigation";
 import LocationScreen from "../capability-pack/examples/location";
 import PhotoPicker from "../capability-pack/examples/photo-picker";
 import Reminder from "../capability-pack/examples/reminder";
@@ -16,6 +17,7 @@ const screens: [string, () => React.JSX.Element][] = [
   ["location with a background task", () => <LocationScreen />],
   ["local reminders", () => <Reminder />],
   ["background task", () => <BackgroundCheck />],
+  ["navigation with tabs and a stack", () => <NavigationExample />],
 ];
 
 test.each(screens)("%s renders and unmounts with the real modules", async (_name, screen) => {

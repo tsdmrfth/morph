@@ -2,6 +2,9 @@
   "schemaVersion": 1,
   "platforms": ["ios", "android"],
   "dependencies": [
+    "@react-navigation/bottom-tabs",
+    "@react-navigation/native",
+    "@react-navigation/native-stack",
     "expo-background-task",
     "expo-camera",
     "expo-document-picker",
@@ -13,7 +16,9 @@
     "expo-sharing",
     "expo-task-manager",
     "react",
-    "react-native"
+    "react-native",
+    "react-native-safe-area-context",
+    "react-native-screens"
   ],
   "nativeModules": [
     "expo-background-task",
@@ -25,7 +30,9 @@
     "expo-notifications",
     "expo-secure-store",
     "expo-sharing",
-    "expo-task-manager"
+    "expo-task-manager",
+    "react-native-safe-area-context",
+    "react-native-screens"
   ],
   "permissions": {
     "ios": [
@@ -49,6 +56,9 @@
     ]
   },
   "allowedImports": [
+    "@react-navigation/bottom-tabs",
+    "@react-navigation/native",
+    "@react-navigation/native-stack",
     "expo-background-task",
     "expo-camera",
     "expo-document-picker",
@@ -61,6 +71,7 @@
     "expo-task-manager",
     "react",
     "react-native",
+    "react-native-safe-area-context",
     "react/jsx-runtime"
   ],
   "typeOnlyImports": []

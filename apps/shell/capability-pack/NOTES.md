@@ -54,3 +54,11 @@ This note, runtime.json and the examples belong to the exact shell binary your a
 ## Background work (expo-background-task, expo-task-manager)
 
 - registerTaskAsync / unregisterTaskAsync with a task defined at the top of the file. The system chooses when it runs (about every 15 minutes at best, never guaranteed); do not promise a time on screen. See examples/background-task.tsx.
+
+## Navigation (React Navigation)
+
+- Import only createNativeStackNavigator from "@react-navigation/native-stack", createBottomTabNavigator from "@react-navigation/bottom-tabs", and NavigationContainer, useNavigation, useRoute from "@react-navigation/native". SafeAreaView-style spacing comes from "react-native-safe-area-context". There are no routes from files: expo-router is not available.
+- Render exactly one NavigationContainer, at the root of src/App.tsx. Do not nest containers.
+- Use tabs for the main areas and a native stack for screens that open from them. Type the route params (a ParamList type per navigator) and pass only small serializable values; keep data in state or pass an id.
+- Give screen content a testID and every pressable an accessibilityRole and a label, as everywhere else. The header back button comes from the stack; do not draw your own.
+- examples/navigation.tsx is a complete app shape with tabs and a stack.
