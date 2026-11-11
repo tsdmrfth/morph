@@ -6,7 +6,7 @@ import { createRequire } from "node:module";
 import { setTimeout } from "node:timers/promises";
 import { localServerEnv, root } from "./run-build-worker.mjs";
 import { materializeShell, preparePublisher } from "../apps/build-worker/src/materialize.ts";
-import { eas, selectChannel } from "../apps/build-worker/src/eas.ts";
+import { BOOTSTRAP_GROUP, eas, selectChannel } from "../apps/build-worker/src/eas.ts";
 import { backendServer } from "../apps/backend-api/src/index.ts";
 import { consumeAgentJob } from "../apps/agent-worker/src/consumer.ts";
 import { processBuild } from "../apps/build-worker/src/worker.ts";
@@ -70,8 +70,8 @@ try {
   await traceSpan("publisher_install", {}, () => preparePublisher(publisher));
 
   const head = async (platform, runtime) =>
-    traceSpan("eas_head", {}, async () =>
-      selectChannel(
+    traceSpan("eas_head", {}, async () => {
+      const current = selectChannel(
         JSON.parse(
           await eas(join(publisher, "apps/shell"), [
             "channel:view",
@@ -82,8 +82,15 @@ try {
         ),
         platform,
         runtime,
-      ),
-    );
+      );
+
+      // Bootstrap is an operator-only publish path; requests need a real head.
+      if (current.group === BOOTSTRAP_GROUP) {
+        throw new Error("compatible_group_missing");
+      }
+
+      return current;
+    });
 
   if (command === "serve") {
     const server = backendServer({
