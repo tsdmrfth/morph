@@ -31,13 +31,14 @@ const GOOD = "export default function App() { return 1; }";
 
 const plan = (change: Record<string, unknown> = {}) =>
   JSON.stringify({
-    schemaVersion: 2,
+    schemaVersion: 3,
     files: [{ path: "user-app/src/App.tsx", action: "modify" }],
     criteria: [
       { id: "AC1", text: "private criterion text", testable: true },
       { id: "AC2", text: "Looks nice", testable: false },
     ],
     packages: [],
+    uses: [],
     validation: { path: "static_and_runner" },
     uncertain: { flag: false, reasons: [] },
     ...change,
@@ -234,6 +235,7 @@ test("plan, tests, then coding; the writer sees no source and tests never enter 
     const sent = JSON.parse(seen[0]!.prompt);
     assert.deepEqual(sent.criteria, [{ id: "AC1", text: "private criterion text" }]);
     assert.equal(JSON.stringify(sent).includes("return null"), false);
+    assert.equal(sent.existingApp, undefined);
 
     // The coder is told what it is judged on; the tests themselves stay out of its prompt and files.
     const coder = JSON.parse(r.prompts[0]!);
@@ -575,4 +577,314 @@ test("the stage prompts ask for the schema versions the parsers accept", () => {
   assert.ok(PLAN_PROFILE.systemPrompt.includes(`{"schemaVersion":${PLAN_SCHEMA_VERSION},`));
   assert.ok(TEST_PROFILE.systemPrompt.includes(`{"schemaVersion":${TESTS_SCHEMA_VERSION},`));
   assert.ok(PLAN_PROFILE.systemPrompt.includes('"testable":true'));
+});
+
+const planWith = (change: Record<string, unknown>) => plan(change);
+
+test("the coder is handed the plan's file layout and chosen libraries", async () => {
+  const r = await run({
+    stages: { plan: true },
+    plan: async () =>
+      planWith({
+        files: [{ path: "user-app/src/App.tsx", action: "modify" }],
+        uses: [{ name: "react", reason: "components" }],
+      }),
+    edit: async (ws, _model, prompt) => {
+      r.prompts.push(prompt);
+      await ws.writeFile("user-app/src/App.tsx", `import "react";\n${GOOD}`);
+    },
+  });
+
+  try {
+    await r.promise;
+
+    assert.deepEqual(JSON.parse(r.prompts[0]!).plan, {
+      files: [{ path: "user-app/src/App.tsx", action: "modify" }],
+      uses: [{ name: "react", reason: "components" }],
+    });
+  } finally {
+    await r.cleanup();
+  }
+});
+
+test("a planned file that was not written is demanded once, before validation, and then accepted if still absent", async () => {
+  let validations = 0;
+  let sessions = 0;
+
+  const r = await run({
+    stages: { plan: true },
+    plan: async () =>
+      planWith({
+        files: [
+          { path: "user-app/src/App.tsx", action: "modify" },
+          { path: "user-app/src/Extra.tsx", action: "create" },
+        ],
+      }),
+    validate: async () => {
+      validations++;
+
+      return {};
+    },
+    edit: async (ws, _model, prompt) => {
+      sessions++;
+      r.prompts.push(prompt);
+      await ws.writeFile("user-app/src/App.tsx", GOOD);
+    },
+  });
+
+  try {
+    const done = await r.promise;
+    assert.equal(sessions, 2, "asked once, then the coder's choice stands");
+    assert.equal(validations, 1, "the first attempt never reached the runner");
+    assert.ok(done);
+
+    assert.match(
+      JSON.parse(r.prompts[1]!).validationFeedback,
+      /plannedFilesNotCreated.*user-app\/src\/Extra\.tsx/,
+    );
+
+    assert.equal(events(r.records, "plan_deviation").length, 1);
+    assert.equal(events(r.records, "plan_deviation_accepted").length, 1);
+  } finally {
+    await r.cleanup();
+  }
+});
+
+test("following the demand lets the run through without a second ask", async () => {
+  let sessions = 0;
+
+  const r = await run({
+    stages: { plan: true },
+    plan: async () =>
+      planWith({
+        files: [
+          { path: "user-app/src/App.tsx", action: "modify" },
+          { path: "user-app/src/Extra.tsx", action: "create" },
+        ],
+      }),
+    edit: async (ws) => {
+      sessions++;
+      await ws.writeFile("user-app/src/App.tsx", GOOD);
+
+      if (sessions > 1) {
+        await ws.writeFile("user-app/src/extra.tsx", GOOD); // case differs on purpose
+      }
+    },
+  });
+
+  try {
+    await r.promise;
+    assert.equal(sessions, 2);
+    assert.equal(events(r.records, "plan_deviation_accepted").length, 0);
+  } finally {
+    await r.cleanup();
+  }
+});
+
+test("a chosen library that no source imports is demanded", async () => {
+  let sessions = 0;
+
+  const r = await run({
+    stages: { plan: true },
+    plan: async () => planWith({ uses: [{ name: "react", reason: "components" }] }),
+    edit: async (ws, _model, prompt) => {
+      sessions++;
+      r.prompts.push(prompt);
+      await ws.writeFile("user-app/src/App.tsx", sessions > 1 ? `import "react";\n${GOOD}` : GOOD);
+    },
+  });
+
+  try {
+    await r.promise;
+    assert.equal(sessions, 2);
+
+    assert.match(
+      JSON.parse(r.prompts[1]!).validationFeedback,
+      /plannedLibrariesNotImported.*react/,
+    );
+  } finally {
+    await r.cleanup();
+  }
+});
+
+const REVISED_BODY = `import { mountApp } from "./morph-test-kit";
+it("revised body", async () => { const r = await mountApp(); expect(r).toBeTruthy(); });`;
+
+const FAILURE =
+  'Error: expect(received).not.toBe(expected)  Expected: not "#fff"  Received: "#fff"     at Object.toBe (/w/tests/AC1-counter.test.tsx:9:3) at next (/w/src/App.tsx:4:1)';
+
+/** An edit that writes different code every attempt, so a repeated failure is not the coder standing still. */
+function changingEdit(prompts: string[] = []): NonNullable<AgentTask["edit"]> {
+  return async (ws, _model, prompt) => {
+    prompts.push(prompt);
+    await ws.writeFile("user-app/src/App.tsx", `${GOOD}\n// attempt ${prompts.length}`);
+  };
+}
+
+test("the same assertion failing again after the strongest model tried sends the test back once, and the new test reruns without a repair attempt", async () => {
+  const sessions: string[] = [];
+  const prompts: string[] = [];
+
+  const r = await run({
+    stages: { plan: true, testWriter: true },
+    plan: async () => plan(),
+    edit: changingEdit(prompts),
+    testWriter: async (_ws, _model, prompt) => {
+      sessions.push(prompt);
+
+      return sessions.length === 1
+        ? tests()
+        : tests({ tests: [{ path: "tests/AC1-counter.test.tsx", content: REVISED_BODY }] });
+    },
+    runTests: async (frozen): Promise<TestRun> =>
+      frozen.files[0]!.content === REVISED_BODY
+        ? { report: { AC1: "passed", AC2: "not_run" }, messages: {} }
+        : { report: { AC1: "failed", AC2: "not_run" }, messages: { AC1: FAILURE } },
+  });
+
+  try {
+    const done = await r.promise;
+    // Attempts 1 and 2 fail alike; attempt 3 is Opus, fails alike, and only then is the test questioned.
+    assert.equal(prompts.length, 3);
+    assert.equal(sessions.length, 2);
+    const revise = JSON.parse(sessions[1]!).revise;
+    assert.equal(revise[0].criterion, "AC1");
+
+    assert.equal(
+      revise[0].assertion,
+      'Error: expect(received).not.toBe(expected) Expected: not "#fff"',
+    );
+
+    assert.equal(revise[0].files[0].path, "tests/AC1-counter.test.tsx");
+    assert.equal(done.criteriaMet, true);
+    assert.equal(done.attempts.filter((item) => item.outcome === "criteria_failed").length, 2);
+    const revised = done.attempts.find((item) => item.outcome === "tests_revised");
+    assert.deepEqual([revised?.attempt, revised?.stage, revised?.signature], [0, "tests", "AC1"]);
+    assert.equal(JSON.stringify(r.records).includes("not.toBe"), false);
+  } finally {
+    await r.cleanup();
+  }
+});
+
+test("a coder that left the code alone is not evidence against the test", async () => {
+  let sessions = 0;
+
+  const r = await run({
+    stages: { plan: true, testWriter: true },
+    plan: async () => plan(),
+    testWriter: async () => (sessions++, tests()),
+    runTests: async (): Promise<TestRun> => ({
+      report: { AC1: "failed", AC2: "not_run" },
+      messages: { AC1: FAILURE },
+    }),
+  });
+
+  try {
+    await assert.rejects(r.promise, /agent_repair_exhausted/);
+    assert.equal(sessions, 1);
+  } finally {
+    await r.cleanup();
+  }
+});
+
+test("a revision that changes nothing, is rejected, or asserts less leaves the tests alone and is tried once", async () => {
+  const weaker = tests({
+    tests: [
+      {
+        path: "tests/AC1-counter.test.tsx",
+        content: `it("w", () => { expect(1).toBe(1); });`,
+      },
+    ],
+  });
+
+  const strong = tests({
+    tests: [
+      {
+        path: "tests/AC1-counter.test.tsx",
+        content: `it("s", () => { expect(1).toBe(1); expect(2).toBe(2); });`,
+      },
+    ],
+  });
+
+  for (const [first, answer] of [
+    [tests(), () => tests()],
+    [tests(), () => "nope"],
+    [strong, () => weaker],
+  ] as const) {
+    let sessions = 0;
+    let runs = 0;
+
+    const r = await run({
+      stages: { plan: true, testWriter: true },
+      plan: async () => plan(),
+      edit: changingEdit(),
+      testWriter: async () => (++sessions === 1 ? first : answer()),
+      runTests: async (): Promise<TestRun> => {
+        runs++;
+
+        return { report: { AC1: "failed", AC2: "not_run" }, messages: { AC1: "same failure" } };
+      },
+    });
+
+    try {
+      await assert.rejects(r.promise, /agent_repair_exhausted/);
+      assert.equal(sessions, 2);
+      assert.equal(runs, 3);
+    } finally {
+      await r.cleanup();
+    }
+  }
+});
+
+test("a fatal error during the revision ends the run with that error, not with exhaustion", async () => {
+  let sessions = 0;
+
+  const r = await run({
+    stages: { plan: true, testWriter: true },
+    plan: async () => plan(),
+    edit: changingEdit(),
+    testWriter: async () => {
+      if (++sessions === 1) {
+        return tests();
+      }
+
+      throw new Error("quota_exceeded");
+    },
+    runTests: async (): Promise<TestRun> => ({
+      report: { AC1: "failed", AC2: "not_run" },
+      messages: { AC1: FAILURE },
+    }),
+  });
+
+  try {
+    await assert.rejects(r.promise, /quota_exceeded/);
+  } finally {
+    await r.cleanup();
+  }
+});
+
+test("different failures between attempts are not a suspect test", async () => {
+  let sessions = 0;
+  let runs = 0;
+
+  const r = await run({
+    stages: { plan: true, testWriter: true },
+    plan: async () => plan(),
+    edit: changingEdit(),
+    testWriter: async () => (sessions++, tests()),
+    runTests: async (): Promise<TestRun> => {
+      runs++;
+
+      return runs < 3
+        ? { report: { AC1: "failed", AC2: "not_run" }, messages: { AC1: `failure ${runs}` } }
+        : { report: { AC1: "passed", AC2: "not_run" }, messages: {} };
+    },
+  });
+
+  try {
+    await r.promise;
+    assert.equal(sessions, 1);
+  } finally {
+    await r.cleanup();
+  }
 });

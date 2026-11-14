@@ -12,7 +12,7 @@ import {
 const parent = [{ path: "src/App.tsx" }, { path: "src/util.ts" }, { path: "package.json" }];
 
 const good = () => ({
-  schemaVersion: 2,
+  schemaVersion: 3,
   files: [
     { path: "user-app/src/App.tsx", action: "modify" },
     { path: "user-app/src/Counter.tsx", action: "create" },
@@ -22,6 +22,7 @@ const good = () => ({
     { id: "AC2", text: "Tapping the button adds one", testable: false },
   ],
   packages: [],
+  uses: [],
   validation: { path: "static_and_runner" },
   uncertain: { flag: false, reasons: [] },
 });
@@ -49,7 +50,15 @@ const withChange = (change: (plan: ReturnType<typeof good>) => void) => {
 test("a well-formed plan is accepted and summarised by counts only", () => {
   const plan = parsePlan(JSON.stringify(good()), parent);
   assert.equal(plan.files.length, 2);
-  assert.deepEqual(planSummary(plan), { schemaVersion: 2, files: 2, criteria: 2, testable: 1 });
+
+  assert.deepEqual(planSummary(plan), {
+    schemaVersion: 3,
+    files: 2,
+    criteria: 2,
+    testable: 1,
+    uses: 0,
+  });
+
   assert.equal(planBlocksCoding(plan), false);
 });
 

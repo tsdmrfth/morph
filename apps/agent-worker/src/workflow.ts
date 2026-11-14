@@ -6,6 +6,7 @@ import {
   type Source,
 } from "@morph/validation";
 import { createHash } from "node:crypto";
+import { appMap } from "./appmap.ts";
 import { Workspace } from "./workspace.ts";
 import { sealSnapshot, verifyParent, type ParentSnapshot } from "./snapshot.ts";
 import { trace, traceSpan } from "../../build-worker/src/trace.ts";
@@ -13,6 +14,7 @@ import { failureKindOf, type FailureKind } from "./failures.ts";
 import { Budget } from "./budget.ts";
 import type { SessionUsage } from "./claude.ts";
 import { FeedbackLog } from "./feedback.ts";
+import { debugArtifacts } from "../../build-worker/src/debug-artifacts.ts";
 import { compileSignature, escalate, MODELS } from "./routing.ts";
 import { loadPonytail } from "./ponytail.ts";
 import { codeProfile, planProfile, TEST_PROFILE, type StageProfile } from "./profiles.ts";
@@ -29,11 +31,16 @@ import {
 import {
   TestsValidationError,
   criteriaMet,
+  assertionForWriter,
+  failureSignatures,
+  mergeRevision,
   notRunReport,
   parseTests,
   reportCounts,
+  suspectCriteria,
   testsIntact,
   testsSummary,
+  weakenedCriteria,
   type CriteriaReport,
   type FrozenTests,
   type TestRun,
@@ -162,6 +169,9 @@ export interface AgentTask {
 /** Repair attempts (policy/compile failures) per run. Transient retries do not count against this. */
 export const MAX_REPAIR_ATTEMPTS = 3;
 
+/** Times per run the tests of a repeatedly failing criterion may be rewritten. Costs no repair attempt. */
+export const MAX_TEST_REVISIONS = 1;
+
 const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
 
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -211,6 +221,7 @@ export async function generateSnapshot(task: AgentTask) {
   const sleep = task.sleep ?? wait;
   const attempts: Attempt[] = [];
   const feedback = new FeedbackLog();
+  const debug = debugArtifacts();
   const metrics = new RunMetrics();
   // Loaded once, hash-checked, and used for every session of the run, so repair attempts get the same text.
   const ponytail = task.stages?.ponytail ? loadPonytail() : undefined;
@@ -239,6 +250,9 @@ export async function generateSnapshot(task: AgentTask) {
   let tests: FrozenTests | undefined;
   let criteria: CriteriaReport | undefined;
   let testRun: TestRun | undefined;
+  let lastSignatures: Record<string, string> | undefined;
+  let lastCodeHash: string | undefined;
+  let testRevisions = 0;
 
   // Stage events reach the user only when a stage flag is on, so a flag-off run looks exactly as before.
   const staged = runConfig.stages.plan || runConfig.stages.testWriter;
@@ -281,6 +295,14 @@ export async function generateSnapshot(task: AgentTask) {
       }
     }
 
+    if (plan) {
+      debug.write("plan.json", JSON.stringify(plan, null, 2));
+    }
+
+    for (const file of tests?.files ?? []) {
+      debug.write(`tests/${file.path.replace(/^tests\//, "")}`, file.content);
+    }
+
     await announce("stage_code");
 
     while (repairsUsed() < runConfig.budget.maxRepairAttempts) {
@@ -303,7 +325,14 @@ export async function generateSnapshot(task: AgentTask) {
         validationFeedback: feedback.render(),
         // What the run will be judged on, only when the tests exist; a flag-off prompt is unchanged.
         ...(tests && plan ? { acceptance: acceptanceFor(plan, tests) } : {}),
+        // The planner's file layout and chosen libraries. Data for the coder to follow; it cannot override policy.
+        ...(plan ? { plan: planFor(plan) } : {}),
       });
+
+      debug.write(
+        `attempt-${attempt}/prompt.json`,
+        JSON.stringify({ model, ...JSON.parse(prompt) }, null, 2),
+      );
 
       await task.report?.(`agent_${model}`);
 
@@ -349,6 +378,11 @@ export async function generateSnapshot(task: AgentTask) {
 
       alive();
       const files = await workspace.collect(); // New detached bytes; SDK is closed before validation.
+
+      for (const file of files) {
+        debug.write(`attempt-${attempt}/files/${file.path}`, file.bytes);
+      }
+
       await task.report?.("static_check");
       const issues = validateSources(files, task.parent.files, false, task.parent.runtimeManifest);
 
@@ -363,6 +397,7 @@ export async function generateSnapshot(task: AgentTask) {
       }
 
       if (issues.length) {
+        debug.write(`attempt-${attempt}/static-issues.json`, JSON.stringify(issues, null, 2));
         await task.report?.("repair_static");
         feedback.add("static", attempt, JSON.stringify(issues.slice(0, 30)));
 
@@ -373,6 +408,61 @@ export async function generateSnapshot(task: AgentTask) {
           stage: "static",
           failure: "policy",
           signature: [...new Set(issues.map((issue) => issue.code))].sort().join(","),
+        });
+
+        continue;
+      }
+
+      const missing = plan ? missingPlannedFiles(plan, files) : [];
+      const unused = plan ? unusedPlannedLibraries(plan, files) : [];
+
+      const deviation = [
+        missing.length ? "plan_files_missing" : "",
+        unused.length ? "plan_uses_missing" : "",
+        sha256(JSON.stringify([missing, unused])).slice(0, 12),
+      ]
+        .filter(Boolean)
+        .join(",");
+
+      // Asked for once. A coder that was told and still chose otherwise, or the last attempt, is not failed
+      // for layout alone: the validators and the criteria are the gate for correctness.
+      const demand =
+        (missing.length > 0 || unused.length > 0) &&
+        attempt < runConfig.budget.maxRepairAttempts &&
+        !attempts.some((item) => item.outcome === "plan_deviation" && item.signature === deviation);
+
+      if (missing.length || unused.length) {
+        trace(demand ? "plan_deviation" : "plan_deviation_accepted", {
+          missing: missing.length,
+          unused: unused.length,
+        });
+      }
+
+      if (demand) {
+        debug.write(
+          `attempt-${attempt}/plan-deviation.json`,
+          JSON.stringify(
+            { plannedFilesNotCreated: missing, plannedLibrariesNotImported: unused },
+            null,
+            2,
+          ),
+        );
+
+        await task.report?.("repair_static");
+
+        feedback.add(
+          "plan",
+          attempt,
+          JSON.stringify({ plannedFilesNotCreated: missing, plannedLibrariesNotImported: unused }),
+        );
+
+        attempts.push({
+          attempt,
+          model,
+          outcome: "plan_deviation",
+          stage: "static",
+          failure: "policy",
+          signature: deviation,
         });
 
         continue;
@@ -389,6 +479,7 @@ export async function generateSnapshot(task: AgentTask) {
           throw error;
         }
 
+        debug.write(`attempt-${attempt}/runner-diagnostics.txt`, error.message);
         await task.report?.("repair_compiler");
         feedback.add("runner", attempt, error.message);
 
@@ -410,8 +501,46 @@ export async function generateSnapshot(task: AgentTask) {
       if (tests && plan) {
         await announce("stage_checks");
         testRun = await criteriaStage(tests, plan, files);
+
+        // The same assertion failing again after the code changed points at the test, not the code. The test
+        // writer gets one chance per run to fix those files, and the new tests run against the same code at
+        // once, so a wrong test does not cost a repair attempt.
+        // Only counts when the code actually changed since the last run and the stronger model has had its turn:
+        // a coder that left the files alone, or that has not yet been escalated, is not evidence about the test.
+        const codeHash = sha256(
+          files.map((file) => `${file.path}:${file.bytes.toString("base64")}`).join("\n"),
+        );
+
+        const suspect =
+          model !== MODELS.initial && lastCodeHash !== undefined && codeHash !== lastCodeHash
+            ? suspectCriteria(lastSignatures, testRun)
+            : [];
+
+        if (suspect.length && testRevisions < MAX_TEST_REVISIONS && budget.canAfford()) {
+          testRevisions++;
+          const revised = await reviseTests(tests, plan, suspect, testRun);
+
+          if (revised) {
+            tests = revised;
+            await task.checkpoint?.(stageState(plan, tests));
+
+            for (const file of tests.files) {
+              debug.write(`attempt-${attempt}/revised-tests/${file.path}`, file.content);
+            }
+
+            testRun = await criteriaStage(tests, plan, files);
+          }
+        }
+
+        lastSignatures = failureSignatures(testRun);
+        lastCodeHash = codeHash;
         criteria = testRun.report;
         const failed = plan.criteria.filter((item) => criteria![item.id] === "failed");
+
+        debug.write(
+          `attempt-${attempt}/criteria.json`,
+          JSON.stringify({ report: testRun.report, messages: testRun.messages }, null, 2),
+        );
 
         if (failed.length) {
           await task.report?.("repair_compiler");
@@ -535,7 +664,7 @@ export async function generateSnapshot(task: AgentTask) {
     }
 
     try {
-      const parsed = parsePlan(JSON.stringify(saved.plan), task.parent.files);
+      const parsed = parsePlan(JSON.stringify(saved.plan), task.parent.files, allowedPackages);
 
       return planBlock(parsed, allowedPackages) ? undefined : parsed;
     } catch {
@@ -628,7 +757,8 @@ export async function generateSnapshot(task: AgentTask) {
    * One read-only session that must end in a valid, confident plan. An invalid plan is asked for again
    * (fixed reason word only, never the plan text) up to maxRetries times; it spends no repair attempt.
    * Unsure or dependency plans are not retried: asking again will not change what the user needs to say.
-   * The plan is only checked and counted here: it is not handed to the coding session.
+   * The plan is also handed to the coding session (its file layout and chosen libraries). A planned new file
+   * that is never written, or a chosen library that is never imported, is sent back once as repair feedback.
    */
   async function planStage(): Promise<Plan> {
     const model = MODELS.initial;
@@ -660,7 +790,7 @@ export async function generateSnapshot(task: AgentTask) {
       let parsed: Plan;
 
       try {
-        parsed = parsePlan(raw, task.parent.files);
+        parsed = parsePlan(raw, task.parent.files, allowedPackages);
       } catch (error) {
         if (!(error instanceof PlanValidationError)) {
           throw error;
@@ -731,12 +861,15 @@ export async function generateSnapshot(task: AgentTask) {
       Buffer.alloc(0),
     );
 
+    const existingApp = appMap(task.parent.files);
+
     try {
       for (let round = 0; ; round++) {
         const prompt = JSON.stringify({
           request: task.request,
           ...(task.clarification ? { clarification: task.clarification } : {}),
           files: planned.files,
+          ...(existingApp.length ? { existingApp } : {}),
           criteria: planned.criteria
             .filter((item) => item.testable)
             .map((item) => ({ id: item.id, text: item.text })),
@@ -801,6 +934,105 @@ export async function generateSnapshot(task: AgentTask) {
     }
   }
 
+  /**
+   * Asks the test writer once to fix the tests of criteria that keep failing the same way. It sees its own
+   * files and the assertion text, still no source. Only those criteria's files can change, and the result must
+   * pass the same checks as a first draft. Returns nothing when the writer fails, is rejected, or changes nothing:
+   * the old tests then stay in force.
+   */
+  async function reviseTests(
+    current: FrozenTests,
+    planned: Plan,
+    suspect: readonly string[],
+    run: TestRun,
+  ): Promise<FrozenTests | undefined> {
+    const model = MODELS.initial;
+
+    const standIn = await Workspace.create(
+      [{ path: "package.json", bytes: Buffer.from("{}") }],
+      Buffer.alloc(0),
+    );
+
+    trace("agent_tests_revision_started", { model, criteria: suspect.length });
+
+    try {
+      const prompt = JSON.stringify({
+        request: task.request,
+        ...(task.clarification ? { clarification: task.clarification } : {}),
+        files: planned.files,
+        criteria: planned.criteria
+          .filter((item) => item.testable)
+          .map((item) => ({ id: item.id, text: item.text })),
+        ...(appMap(task.parent.files).length ? { existingApp: appMap(task.parent.files) } : {}),
+        revise: suspect.map((id) => ({
+          criterion: id,
+          assertion: assertionForWriter(run.messages[id] ?? ""),
+          files: current.files
+            .filter((file) => file.criterion === id)
+            .map((file) => ({ path: file.path, content: file.content })),
+        })),
+      });
+
+      const raw = await stageSession("tests", model, TEST_PROFILE, (timeoutMs) =>
+        task.testWriter!(standIn, model, prompt, {
+          timeoutMs,
+          profile: TEST_PROFILE,
+          signal: task.signal,
+          usage: (usage) => metrics.add(usage),
+        }),
+      );
+
+      const revised = parseTests(mergeRevision(current, raw, suspect), planned);
+      const weaker = weakenedCriteria(current, revised);
+
+      if (weaker.length) {
+        trace("agent_tests_revision_completed", {
+          model,
+          outcome: "weakened",
+          criteria: weaker.length,
+        });
+
+        return undefined;
+      }
+
+      const changed = revised.hash !== current.hash;
+
+      trace("agent_tests_revision_completed", {
+        model,
+        outcome: changed ? "changed" : "unchanged",
+        criteria: suspect.length,
+        sha256: revised.hash,
+      });
+
+      if (changed) {
+        attempts.push({
+          attempt: 0,
+          model,
+          outcome: "tests_revised",
+          stage: "tests",
+          failure: "tests",
+          signature: suspect.join(","),
+        });
+      }
+
+      return changed ? revised : undefined;
+    } catch (error) {
+      alive();
+
+      // A rejected revision is a bonus lost and the run carries on with the tests it has. Anything else (a lost
+      // lease, an exhausted budget, authentication or quota) is not the revision's to hide.
+      if (!(error instanceof TestsValidationError)) {
+        throw error;
+      }
+
+      trace("agent_tests_revision_completed", { model, outcome: "invalid", reason: error.reason });
+
+      return undefined;
+    } finally {
+      await standIn.dispose();
+    }
+  }
+
   /** Runs the frozen tests; without a runner every criterion is not_run (never passed). */
   async function criteriaStage(
     frozen: FrozenTests,
@@ -823,6 +1055,47 @@ export async function generateSnapshot(task: AgentTask) {
 
     return { report, messages: run.messages };
   }
+}
+
+/** The part of the plan the coder gets: where the change goes and which allowed libraries to use. */
+function planFor(planned: Plan) {
+  return {
+    files: planned.files.map((file) => ({ path: file.path, action: file.action })),
+    uses: planned.uses.map((item) => ({ name: item.name, reason: item.reason })),
+  };
+}
+
+/** Files the plan said to create that the coder did not write. Existing files are not the plan's to demand. */
+export function missingPlannedFiles(planned: Plan, files: readonly Source[]): string[] {
+  // The workspace may sit on a case-insensitive filesystem, so a case-only rename must not count as missing.
+  const written = new Set(files.map((file) => `user-app/${file.path}`.toLowerCase()));
+
+  return planned.files
+    .filter((file) => file.action === "create" && !written.has(file.path.toLowerCase()))
+    .map((file) => file.path);
+}
+
+/** Libraries the plan said to use that no written source imports. A missing one means the job was rebuilt by hand. */
+export function unusedPlannedLibraries(planned: Plan, files: readonly Source[]): string[] {
+  const imported = new Set<string>();
+  const pattern = /(?:from|import)\s*\(?\s*["']([^"']+)["']/g;
+
+  for (const file of files) {
+    if (!/^src\/.+\.tsx?$/.test(file.path)) {
+      continue;
+    }
+
+    for (const match of file.bytes.toString("utf8").matchAll(pattern)) {
+      imported.add(match[1]!);
+    }
+  }
+
+  return planned.uses
+    .map((item) => item.name)
+    .filter(
+      (name) =>
+        ![...imported].some((specifier) => specifier === name || specifier.startsWith(`${name}/`)),
+    );
 }
 
 /** What the coder is told it will be judged on: testable criteria and the testIDs the tests look for. */

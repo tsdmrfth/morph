@@ -31,10 +31,11 @@ const GOOD = "export default function App() { return 1; }";
 
 const plan = (change: Record<string, unknown> = {}) =>
   JSON.stringify({
-    schemaVersion: 2,
+    schemaVersion: 3,
     files: [{ path: "user-app/src/App.tsx", action: "modify" }],
     criteria: [{ id: "AC1", text: "Shows one", testable: true }],
     packages: [],
+    uses: [],
     validation: { path: "static_and_runner" },
     uncertain: { flag: false, reasons: [] },
     ...change,
@@ -141,10 +142,11 @@ test("with the flag on a valid plan runs first, then coding, and is recorded as 
     const sealed = JSON.parse(await readFile(join(done.root, "validation.json"), "utf8"));
 
     assert.deepEqual(sealed.validation.plan, {
-      schemaVersion: 2,
+      schemaVersion: 3,
       files: 1,
       criteria: 1,
       testable: 1,
+      uses: 0,
     });
 
     const completed = events(r.records, "agent_plan_completed")[0]!;
@@ -236,12 +238,48 @@ test("a plan that lists only packages the runtime already allows is not a depend
   }
 });
 
-test("the planner is told the allowed imports and to prefer them over new packages", () => {
+const manifestWith = (allowedImports: string[]) => ({
+  schemaVersion: 1 as const,
+  baseShellCommit: "a".repeat(40),
+  runtimeVersion: "v2",
+  dependencyLockHash: "b".repeat(64),
+  platforms: ["ios" as const],
+  dependencies: { react: "19.3.0", "react-native": "0.88.1" },
+  nativeModules: [],
+  permissions: { ios: [], android: [] },
+  allowedImports,
+  typeOnlyImports: [],
+});
+
+test("the planner is told the allowed imports and to put the ones it chooses in uses", () => {
   const prompt = planProfile().systemPrompt;
 
   assert.match(prompt, /Imports: .*react-native/);
   assert.match(prompt, /must NOT be listed in packages/);
-  assert.match(prompt, /expo-secure-store/);
+  assert.match(prompt, /uses: 0-10 allowed imports/);
+});
+
+test("the planner hears about navigation and storage only when this runtime allows them", () => {
+  const full = planProfile(
+    manifestWith([
+      "react",
+      "react-native",
+      "react/jsx-runtime",
+      "@react-navigation/native",
+      "expo-secure-store",
+    ]),
+  ).systemPrompt;
+
+  assert.match(
+    full,
+    /navigation \(@react-navigation\/\*\) and persistent storage \(expo-secure-store/,
+  );
+
+  // A legacy parent has neither, so suggesting them would only get the plan rejected.
+  const legacy = planProfile().systemPrompt;
+
+  assert.ok(!legacy.includes("@react-navigation"));
+  assert.ok(!legacy.includes("expo-secure-store"));
 });
 
 test("the test writer is told what its files may not mention and how to wait for async work", () => {
@@ -249,7 +287,10 @@ test("the test writer is told what its files may not mention and how to wait for
     assert.ok(TEST_PROFILE.systemPrompt.includes(word), word);
   }
 
-  assert.match(TEST_PROFILE.systemPrompt, /await act\(async \(\) => \{ await Promise\.resolve\(\); \}\)/);
+  assert.match(
+    TEST_PROFILE.systemPrompt,
+    /await act\(async \(\) => \{ await Promise\.resolve\(\); \}\)/,
+  );
 });
 
 test("the flag on without a plan session fails closed before anything starts", async () => {

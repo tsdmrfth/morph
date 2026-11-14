@@ -81,7 +81,7 @@ test("the flag-off run config hash is pinned", () => {
 
   assert.equal(
     config.configHash,
-    "ab9540112a2db26da55dd7c45b35c4abf0c204f6bfa4dfa6fb9830a1d89599dd",
+    "8822f14c106d39bce6e5959f4a98297b315685d249c14641b2ba4531b66c9ba5",
   );
 
   assert.deepEqual(Object.keys(config), [

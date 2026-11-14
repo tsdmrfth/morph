@@ -199,7 +199,10 @@ Bu liste ilk değerlendirmeyi kaydeder; güncel durum aşağıdaki yapılacaklar
   Plan oturumunun geçici hataları run'ın ortak geçici bekleme bütçesini kullanır ve `attempts`'e `plan_transient_retry`
   olarak yazılır. Bayrak `RunConfig.stages.plan`; açıkken config'e `plan` bloğu girer ve `configHash`'e dahildir,
   kapalıyken hash ve `recordedValidation` biçimi birebir aynıdır (sabit hash ve anahtar sırası testleri). Plan
-  kodlayıcıya verilmez; kayda ve trace'e yalnız sayılar girer (`plan: {schemaVersion, files, criteria}`).
+  şeması v3 (`uses`: planner'ın seçtiği izinli kütüphaneler, her ad izinli listede olmalı; `packages` yalnız yeni
+  bağımlılık). Kodlayıcıya planın dosya düzeni ve `uses` verilir; planlanan yeni dosya yazılmadıysa veya `uses`'taki
+  kütüphane hiçbir kaynakta import edilmediyse bir kez onarım geri bildirimi gider (son denemede ve aynı sapma tekrar
+  ederse run yalnız bu yüzden düşmez). Runtime navigasyona izin veriyorsa ve plan yeni bir ekran dosyası ekleyip toplam ekran sayısı 2+ oluyorsa `uses`'ta `@react-navigation/native` zorunludur; yoksa plan `navigation` nedeniyle reddedilir ve planner'a mevcut plan-retry yoluyla bir kez daha sorulur. Test yazıcı kaynağı yine görmez, ama parent'taki mevcut testID'ler dosya başına (`existingApp`, yalnız id'ler) verilir; böylece navigasyonlu uygulamada ekrana mevcut butonlara basarak gider. Runner'ın jest ortamında `expo-secure-store` için güvenilir, bellek içi bir sahte vardır (`runner/execute.mjs`, her testten önce sıfırlanır); anahtar/değer kuralları gerçek modüle uyar, böylece 'kapatıp açınca veri kalır' kriterleri test edilebilir. Shell commit'ine bağlı değildir, runner imajıyla gelir (`MORPH_RUNNER_IMAGE`). Kayda ve trace'e yalnız sayılar girer (`plan: {schemaVersion, files, criteria, testable, uses}`).
   Trace izin listesine `criteria` (sayı), `reason` (kelime) ve üç hata kodu eklendi. Bayrak `MORPH_AGENT_PLAN_STAGE=1`.
   Bilinen sınırlar: `consumer.ts` her hatayı `agent_pipeline_failed`'e indirdiği için kullanıcı belirsizlik nedenini
   görmez (`awaiting_user` işine kadar); plan sırasında mobil ilerleme kodu gitmiyor (`append_request_event` kod

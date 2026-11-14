@@ -139,10 +139,11 @@ function seed(clarify: boolean) {
 
 const plan = (change: Record<string, unknown> = {}) =>
   JSON.stringify({
-    schemaVersion: 2,
+    schemaVersion: 3,
     files: [{ path: "user-app/src/App.tsx", action: "modify" }],
     criteria: [{ id: "AC1", text: "Looks nicer", testable: false }],
     packages: [],
+    uses: [],
     validation: { path: "static_and_runner" },
     uncertain: { flag: false, reasons: [] },
     ...change,

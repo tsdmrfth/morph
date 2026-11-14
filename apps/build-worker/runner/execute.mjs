@@ -179,11 +179,155 @@ async function checkRuntimeManifest(lockHash) {
   return manifest;
 }
 
+// The test environment has no keychain: jest-expo's stand-in for expo-secure-store keeps nothing, so a screen that
+// saves and reloads data could never pass a test about persistence. This trusted in-memory store behaves like the
+// real module (string keys of letters, digits, ".", "-" and "_", string values) and lives for one test file; the
+// after-env hook empties it before every test so tests cannot depend on each other. A test file that mocks the
+// module itself (the shell's regression suite) keeps its own mock.
+const SECURE_STORE_MOCK = `
+const store = new Map();
+const key = (value) => {
+  if (typeof value !== "string" || !/^[\\w.-]+$/.test(value)) {
+    throw new Error("Invalid key provided to SecureStore.");
+  }
+  return value;
+};
+const text = (value) => {
+  if (typeof value !== "string") {
+    throw new Error("Invalid value provided to SecureStore. Values must be strings.");
+  }
+  return value;
+};
+module.exports = {
+  __esModule: true,
+  AFTER_FIRST_UNLOCK: 0,
+  AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY: 1,
+  ALWAYS: 2,
+  WHEN_PASSCODE_SET_THIS_DEVICE_ONLY: 3,
+  ALWAYS_THIS_DEVICE_ONLY: 4,
+  WHEN_UNLOCKED: 5,
+  WHEN_UNLOCKED_THIS_DEVICE_ONLY: 6,
+  isAvailableAsync: async () => true,
+  canUseBiometricAuthentication: () => false,
+  getItemAsync: async (k) => (store.has(key(k)) ? store.get(k) : null),
+  setItemAsync: async (k, v) => { store.set(key(k), text(v)); },
+  deleteItemAsync: async (k) => { store.delete(key(k)); },
+  getItem: (k) => (store.has(key(k)) ? store.get(k) : null),
+  setItem: (k, v) => { store.set(key(k), text(v)); },
+  __reset: () => store.clear(),
+};
+`;
+
+// Trusted helpers for the agent's acceptance tests, written next to them by the runner (never part of the frozen
+// set, so a test cannot change them). They exist because the same mistakes kept recurring when each test wrote its own
+// versions: jest.spyOn on Appearance does not reach useColorScheme, handlers were looked up on host nodes that have
+// none, and async loads were not awaited. The module mocks useColorScheme itself, so every test file that imports it
+// controls the system color scheme through setColorScheme.
+const TEST_KIT = `
+import React from "react";
+import { StyleSheet } from "react-native";
+import { act, create } from "react-test-renderer";
+import App from "../src/App";
+
+let mockScheme = "light";
+const mockListeners = new Set();
+jest.mock("react-native/Libraries/Utilities/useColorScheme", () => ({
+  __esModule: true,
+  default: () =>
+    require("react").useSyncExternalStore(
+      (listener) => {
+        mockListeners.add(listener);
+        return () => mockListeners.delete(listener);
+      },
+      () => mockScheme,
+    ),
+}));
+
+beforeEach(() => { mockScheme = "light"; });
+
+// Works before mounting and while the app is mounted: a mounted app re-renders with the new scheme.
+export function setColorScheme(scheme) {
+  mockScheme = scheme;
+  act(() => { mockListeners.forEach((listener) => listener()); });
+}
+
+export async function flush(ticks = 4) {
+  for (let i = 0; i < ticks; i++) await act(async () => { await Promise.resolve(); });
+}
+
+export async function mountApp() {
+  let renderer;
+  await act(async () => { renderer = create(<App />); });
+  await flush();
+  return renderer;
+}
+
+const byId = (r, id) => r.root.findAll((n) => n.props.testID === id);
+
+export function has(r, id) { return byId(r, id).length > 0; }
+
+export async function press(r, id) {
+  const node = byId(r, id).find((n) => typeof n.props.onPress === "function");
+  if (!node) throw new Error("press: no pressable element with testID " + id);
+  // A disabled control ignores a press, as it does on a device.
+  if (!node.props.disabled && !(node.props.accessibilityState && node.props.accessibilityState.disabled)) {
+    await act(async () => { node.props.onPress({ nativeEvent: {} }); });
+  }
+  await flush();
+}
+
+export async function typeText(r, id, text) {
+  const node = byId(r, id).find((n) => typeof n.props.onChangeText === "function");
+  if (!node) throw new Error("typeText: no text input with testID " + id);
+  await act(async () => { node.props.onChangeText(text); });
+  await flush();
+}
+
+const collect = (n) => (typeof n === "string" ? n : (n.children || []).map(collect).join(""));
+
+export function textOf(r, id) {
+  const node = byId(r, id)[0];
+  return node ? collect(node) : "";
+}
+
+export function backgroundOf(r, id) {
+  for (const node of byId(r, id)) {
+    const style = StyleSheet.flatten(node.props.style);
+    if (style && style.backgroundColor) return String(style.backgroundColor);
+  }
+  return "";
+}
+
+export function colorOf(r, id) {
+  for (const node of byId(r, id)) {
+    const style = StyleSheet.flatten(node.props.style);
+    if (style && style.color) return String(style.color);
+  }
+  return "";
+}
+`;
+
+const AFTER_ENV = `
+beforeEach(() => {
+  // A test file may mock the module itself (the shell's own suite does); then there is nothing of ours to empty.
+  const store = require("expo-secure-store");
+
+  if (store && typeof store.__reset === "function") {
+    store.__reset();
+  }
+});
+`;
+
 // Run from the shell project so its jest-expo preset and dependencies resolve; the given directory is the only
 // root, and the few packages the candidate's imports reach are mapped to the shell's installed copies.
 async function runJest(rootDirectory, testMatch) {
   const shell = join(root, "apps/shell/node_modules");
   const setup = join(root, "apps/shell/jest.setup.js");
+
+  const mocks = "/work/runner-mocks";
+  await mkdir(mocks, { recursive: true });
+  await writeFile(join(mocks, "expo-secure-store.cjs"), SECURE_STORE_MOCK);
+  await writeFile(join(mocks, "after-env.cjs"), AFTER_ENV);
 
   const config = {
     watchman: false,
@@ -192,6 +336,7 @@ async function runJest(rootDirectory, testMatch) {
     preset: "jest-expo",
     // Trusted shell setup belongs to the pinned commit; older shells may not have one.
     setupFiles: existsSync(setup) ? [setup] : [],
+    setupFilesAfterEnv: [join(mocks, "after-env.cjs")],
     testMatch,
     moduleNameMapper: {
       "^react$": join(shell, "react"),
@@ -200,6 +345,7 @@ async function runJest(rootDirectory, testMatch) {
       "^@babel/runtime/(.*)$": join(shell, "@babel/runtime/$1"),
       "^expo/(.*)$": join(shell, "expo/$1"),
       // The user-app peer can resolve a second pnpm copy; it must share the trusted handler mock.
+      "^expo-secure-store$": join(mocks, "expo-secure-store.cjs"),
       "^expo-notifications$": join(shell, "expo-notifications"),
       "^expo-notifications/(.*)$": join(shell, "expo-notifications/$1"),
     },
@@ -247,6 +393,8 @@ async function testPhase() {
     check(TEST_FILE.test(entry), "invalid_test_file");
     await cp(join("/tests", entry), join(target, entry));
   }
+
+  await writeFile(join(target, "morph-test-kit.tsx"), TEST_KIT);
 
   const results = await runJest(join(root, "core/user-app/tests"), ["**/tests/*.test.tsx"]);
 

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
 import { basename } from "node:path";
 import { trace, traceSpan } from "./trace.ts";
+import { debugArtifacts } from "./debug-artifacts.ts";
 import { createClient } from "@supabase/supabase-js";
 import type { Database, Json } from "@morph/db";
 
@@ -152,6 +153,9 @@ export async function run(command: string, args: string[], options: RunOptions):
         let outputBytes = 0;
         let stderrBytes = 0;
         let stderrTail = "";
+        // Local debugging only (MORPH_DEBUG_ARTIFACTS): the end of each stream, kept for a failed command.
+        let errText = "";
+        let outText = "";
         const diagnostics = new Set<string>();
         let failure: Error | undefined;
 
@@ -178,6 +182,8 @@ export async function run(command: string, args: string[], options: RunOptions):
           } else {
             chunks.push(chunk);
           }
+
+          outText = (outText + chunk.toString("utf8")).slice(-8192);
         });
 
         // Never echo CLI output: it may contain environment values, tokens or signed URLs.
@@ -185,6 +191,7 @@ export async function run(command: string, args: string[], options: RunOptions):
           bytes += chunk.length;
           stderrBytes += chunk.length;
           const text = stderrTail + chunk.toString("utf8");
+          errText = (errText + chunk.toString("utf8")).slice(-16384);
 
           for (const code of text.match(/\b(?:TS\d{3,6}|ERR_PNPM_[A-Z_]+)\b/g) ?? []) {
             if (diagnostics.size < 30) {
@@ -235,6 +242,16 @@ export async function run(command: string, args: string[], options: RunOptions):
           }
 
           if (failure || code !== 0) {
+            // CLI output can carry environment values, so it only ever goes to the owner-only debug directory.
+            const debug = debugArtifacts();
+
+            if (debug.enabled) {
+              debug.write(
+                `commands/${String(Date.now())}-${basename(command)}-exit${String(code)}.txt`,
+                `command: ${basename(command)}\nargs: ${args.slice(0, 3).join(" ")} (rest omitted: it can carry environment values)\nexit: ${String(code)} signal: ${String(signal)} failure: ${failure?.message ?? "-"}\n\n--- stderr (tail) ---\n${errText}\n\n--- stdout (tail) ---\n${outText}\n`,
+              );
+            }
+
             reject(failure ?? new Error(`command_failed:${command}:${code}`));
           } else {
             resolve(Buffer.concat(chunks).toString());

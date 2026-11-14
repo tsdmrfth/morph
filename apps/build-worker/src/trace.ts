@@ -145,6 +145,10 @@ export function safeErrorChain(error: unknown): string[] {
     seen.add(error);
     const message = error instanceof Error ? error.message : "";
 
+    if (process.env.MORPH_DEBUG_ERRORS) {
+      console.error("DEBUG_ERR", error);
+    }
+
     const controlled =
       knownErrors.has(message) ||
       /^command_failed:(docker|git|pnpm|node):-?\d+$/.test(message) ||
@@ -199,6 +203,8 @@ const numbers = new Set([
   "passed",
   "failed",
   "notRun",
+  "missing",
+  "unused",
 ]);
 
 const words = new Set([
@@ -216,6 +222,7 @@ const words = new Set([
   "profile",
   "promptVersion",
   "reason",
+  "detail",
 ]);
 
 function metadata(fields: Fields): Fields {
@@ -346,6 +353,11 @@ export function withTrace<T>(
   sink?: WorkLogSink,
 ): T {
   return context.run({ ...context.getStore(), ...fields, ...(sink ? { sink } : {}) }, action);
+}
+
+/** The request the current work belongs to, for local-only artifacts that must be filed per request. */
+export function currentRequestId(): string | undefined {
+  return context.getStore()?.requestId;
 }
 
 export function trace(event: string, fields: Fields = {}) {

@@ -3,17 +3,23 @@ import { test } from "node:test";
 import { parsePlan, type Plan } from "../src/plan.ts";
 import {
   TestsValidationError,
+  assertionForWriter,
+  checkTestSource,
   criteriaFromFiles,
   criteriaMet,
+  failureSignatures,
+  mergeRevision,
   notRunReport,
   parseTests,
   reportCounts,
+  suspectCriteria,
   testsIntact,
+  weakenedCriteria,
 } from "../src/tests.ts";
 
 const plan: Plan = parsePlan(
   JSON.stringify({
-    schemaVersion: 2,
+    schemaVersion: 3,
     files: [{ path: "user-app/src/App.tsx", action: "modify" }],
     criteria: [
       { id: "AC1", text: "Shows a counter", testable: true },
@@ -21,6 +27,7 @@ const plan: Plan = parsePlan(
       { id: "AC3", text: "Button adds one", testable: true },
     ],
     packages: [],
+    uses: [],
     validation: { path: "static_and_runner" },
     uncertain: { flag: false, reasons: [] },
   }),
@@ -210,4 +217,116 @@ test("file results fold into criteria: every file of a criterion must pass, stra
 
   const unknown = criteriaFromFiles(frozen, [{ path: first.path, status: "weird", message: "" }]);
   assert.equal(unknown.report[first.criterion], "failed");
+});
+
+test("the trusted helper module is an allowed import and nothing else relative is", () => {
+  const body = (from: string) =>
+    `import { mountApp } from "${from}";\nit("x", async () => { expect(await mountApp()).toBeTruthy(); });`;
+
+  assert.doesNotThrow(() => checkTestSource(body("./morph-test-kit")));
+  assert.throws(() => checkTestSource(body("./other")), /agent_tests_invalid/);
+  assert.throws(() => checkTestSource(body("../src/theme")), /agent_tests_invalid/);
+});
+
+test("failure signatures ignore stack frames, and only a repeat counts as suspect", () => {
+  const msg = (line: number, at: string) =>
+    `Error: expect(received).toBe(expected)   Expected: "a"     at Object.toBe (/work/tests/AC1-x.test.tsx:${line}:3)  ${at}`;
+
+  const run = (message: string) => ({
+    report: { AC1: "failed" as const },
+    messages: { AC1: message },
+  });
+
+  const first = failureSignatures(run(msg(9, "at foo")));
+
+  assert.deepEqual(suspectCriteria(first, run(msg(9, "at bar"))), ["AC1"]);
+  assert.deepEqual(suspectCriteria(first, run(msg(12, "at foo"))), []);
+  assert.deepEqual(suspectCriteria(undefined, run(msg(9, "at foo"))), []);
+  assert.deepEqual(suspectCriteria({}, run("")), []);
+  assert.deepEqual(failureSignatures(run("")), {});
+});
+
+test("a revision replaces only the named criteria's files", () => {
+  const plan = {
+    criteria: [
+      { id: "AC1", text: "a", testable: true },
+      { id: "AC2", text: "b", testable: true },
+    ],
+  } as unknown as Plan;
+
+  const body = (name: string) => `it("${name}", () => { expect(1).toBe(1); });`;
+
+  const frozen = parseTests(
+    JSON.stringify({
+      schemaVersion: 1,
+      testIds: ["one"],
+      tests: [
+        { path: "tests/AC1-a.test.tsx", content: body("old1") },
+        { path: "tests/AC2-b.test.tsx", content: body("old2") },
+      ],
+    }),
+    plan,
+  );
+
+  const raw = JSON.stringify({
+    schemaVersion: 1,
+    testIds: ["two"],
+    tests: [
+      { path: "tests/AC1-a.test.tsx", content: body("new1") },
+      { path: "tests/AC2-b.test.tsx", content: body("sneaky") },
+    ],
+  });
+
+  const merged = parseTests(mergeRevision(frozen, raw, ["AC1"]), plan);
+  const byPath = Object.fromEntries(merged.files.map((file) => [file.path, file.content]));
+
+  assert.equal(byPath["tests/AC1-a.test.tsx"], body("new1"));
+  assert.equal(byPath["tests/AC2-b.test.tsx"], body("old2"));
+  assert.deepEqual([...merged.testIds].sort(), ["one", "two"]);
+  assert.throws(() => mergeRevision(frozen, "nope", ["AC1"]), /agent_tests_invalid/);
+
+  // A file the writer did not send back stays as it was, so a revision cannot shrink a criterion's coverage.
+  const kept = parseTests(
+    mergeRevision(frozen, JSON.stringify({ testIds: [], tests: [] }), ["AC1"]),
+    plan,
+  );
+
+  assert.equal(kept.hash, frozen.hash);
+});
+
+test("the writer sees the matcher and the expected side, never what the app produced or a stack frame", () => {
+  const message =
+    'Error: expect(received).toBe(expected) // Object.is equality  Expected: "Dark"  Received: "Light"     at Object.toBe (/work/tests/AC1-x.test.tsx:9:3) at next (/work/src/App.tsx:4:1)';
+
+  assert.equal(
+    assertionForWriter(message),
+    'Error: expect(received).toBe(expected) // Object.is equality Expected: "Dark"',
+  );
+
+  assert.equal(assertionForWriter(""), "");
+});
+
+test("a revision may restate a check but not drop one", () => {
+  const plan = {
+    criteria: [{ id: "AC1", text: "a", testable: true }],
+  } as unknown as Plan;
+
+  const make = (content: string) =>
+    parseTests(
+      JSON.stringify({
+        schemaVersion: 1,
+        testIds: [],
+        tests: [{ path: "tests/AC1-a.test.tsx", content }],
+      }),
+      plan,
+    );
+
+  const two = make(`it("a", () => { expect(1).toBe(1); expect(2).toBe(2); });`);
+  const one = make(`it("a", () => { expect(1).toBe(1); });`);
+  const commented = make(`it("a", () => { expect(1).toBe(1); // expect(2).toBe(2);\n });`);
+
+  assert.deepEqual(weakenedCriteria(two, one), ["AC1"]);
+  assert.deepEqual(weakenedCriteria(two, commented), ["AC1"]);
+  assert.deepEqual(weakenedCriteria(one, two), []);
+  assert.deepEqual(weakenedCriteria(two, two), []);
 });

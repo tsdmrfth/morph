@@ -84,7 +84,13 @@ function exactKeys(value: unknown, keys: readonly string[]): Record<string, unkn
   return value as Record<string, unknown>;
 }
 
-const IMPORT_SOURCES = new Set(["react", "react-native", "react-test-renderer", "../src/App"]);
+const IMPORT_SOURCES = new Set([
+  "react",
+  "react-native",
+  "react-test-renderer",
+  "../src/App",
+  "./morph-test-kit",
+]);
 
 // Quality policy for test files, not a sandbox. The runner stays the isolation boundary.
 const FORBIDDEN =
@@ -287,4 +293,146 @@ export function reportCounts(report: CriteriaReport) {
     failed: values.filter((value) => value === "failed").length,
     notRun: values.filter((value) => value === "not_run").length,
   };
+}
+
+/**
+ * What identifies a failure across runs: the assertion text without its stack frames, plus the test file and
+ * line that threw. Empty when the message says nothing, so such a failure is never taken for a repeat.
+ */
+export function failureSignature(message: string): string {
+  const head = message
+    .split(/\s+at\s/)[0]!
+    .replace(/\s+/g, " ")
+    .trim();
+
+  if (!head) {
+    return "";
+  }
+
+  const frame = /(AC\d+-[a-z0-9-]+\.test\.tsx:\d+)/.exec(message)?.[1] ?? "";
+
+  return `${head}@${frame}`;
+}
+
+/** Signatures of the criteria that failed in this run, for comparing with the next one. */
+export function failureSignatures(run: TestRun): Record<string, string> {
+  const result: Record<string, string> = {};
+
+  for (const [id, status] of Object.entries(run.report)) {
+    const signature = status === "failed" ? failureSignature(run.messages[id] ?? "") : "";
+
+    if (signature) {
+      result[id] = signature;
+    }
+  }
+
+  return result;
+}
+
+/**
+ * Criteria that failed the same way in two runs in a row although the code changed in between. The code is
+ * then probably not what is wrong: the test asks for something this app cannot show (or this environment cannot
+ * do), and another repair of the code will not help.
+ */
+export function suspectCriteria(
+  previous: Record<string, string> | undefined,
+  run: TestRun,
+): string[] {
+  const now = failureSignatures(run);
+
+  return Object.keys(now)
+    .filter((id) => previous?.[id] === now[id])
+    .sort();
+}
+
+/**
+ * Replaces the test files of the given criteria with the revised ones and keeps every other file as it was.
+ * Returns the raw JSON `parseTests` reads. A revised file for a criterion that was not named is ignored, so a
+ * revision can never touch a test that was not suspect.
+ */
+export function mergeRevision(
+  frozen: FrozenTests,
+  raw: string,
+  suspect: readonly string[],
+): string {
+  const body = raw.trim();
+  const fence = /^```(?:json)?\s*\n([\s\S]*?)\n```$/.exec(body);
+  let data: { tests?: unknown; testIds?: unknown } | null;
+
+  try {
+    data = JSON.parse(fence ? fence[1]!.trim() : body) as typeof data;
+  } catch {
+    return fail("not_json");
+  }
+
+  if (
+    !data ||
+    typeof data !== "object" ||
+    !Array.isArray(data.tests) ||
+    !Array.isArray(data.testIds)
+  ) {
+    return fail("schema");
+  }
+
+  const named = new Set(suspect);
+  const revised: { path: string; content: string }[] = [];
+
+  for (const item of data.tests as { path?: unknown; content?: unknown }[]) {
+    if (
+      item &&
+      typeof item.path === "string" &&
+      typeof item.content === "string" &&
+      named.has(`AC${PATH.exec(item.path)?.[1]}`)
+    ) {
+      revised.push({ path: item.path, content: item.content });
+    }
+  }
+
+  // Files are replaced by path: a suspect criterion's file the writer did not send back stays as it was, so a
+  // revision cannot drop part of a criterion's coverage by leaving a file out.
+  const returned = new Set(revised.map((item) => item.path));
+
+  const kept = frozen.files
+    .filter((file) => !returned.has(file.path))
+    .map((file) => ({ path: file.path, content: file.content }));
+
+  const testIds = [...new Set([...(data.testIds as unknown[]), ...frozen.testIds])];
+
+  return JSON.stringify({
+    schemaVersion: TESTS_SCHEMA_VERSION,
+    testIds,
+    tests: [...kept, ...revised],
+  });
+}
+
+/**
+ * What the test writer may see of a failure: the matcher and the expected side, never what the app produced
+ * and never a stack frame or source excerpt. Seeing the received value would let a revision copy it into the
+ * expectation and turn any behaviour into a passing test.
+ */
+export function assertionForWriter(message: string): string {
+  return message
+    .split(/\s+at\s+\S+\s*\(/)[0]!
+    .replace(/\s+Received:[\s\S]*$/, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 300);
+}
+
+const expectCount = (source: string) =>
+  (stripComments(source).match(/\bexpect\s*\(/g) ?? []).length;
+
+/**
+ * Criteria whose revised tests assert less than the ones they replace: fewer expect() calls over all of the
+ * criterion's files. A revision may restate a check, never drop one.
+ */
+export function weakenedCriteria(before: FrozenTests, after: FrozenTests): string[] {
+  const total = (set: FrozenTests, criterion: string) =>
+    set.files
+      .filter((file) => file.criterion === criterion)
+      .reduce((sum, file) => sum + expectCount(file.content), 0);
+
+  return [...new Set(before.files.map((file) => file.criterion))]
+    .filter((criterion) => total(after, criterion) < total(before, criterion))
+    .sort();
 }

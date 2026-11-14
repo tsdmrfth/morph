@@ -1,6 +1,6 @@
 import { editablePath, type Source } from "@morph/validation";
 
-export const PLAN_SCHEMA_VERSION = 2;
+export const PLAN_SCHEMA_VERSION = 3;
 
 export const MAX_PLAN_BYTES = 32 * 1024;
 
@@ -23,16 +23,24 @@ export interface PlanPackage {
   reason: string;
 }
 
+/** An allowed library the planner chose for this change and why; the coder is told to use it. */
+export interface PlanUse {
+  name: string;
+  reason: string;
+}
+
 /** Fixed words for why a plan is unsure; never free text, so they can be stored and shown. */
 export const UNCERTAIN_REASONS = ["ambiguous_target", "missing_detail", "out_of_scope"] as const;
 
 export type UncertainReason = (typeof UNCERTAIN_REASONS)[number];
 
 export interface Plan {
-  schemaVersion: 2;
+  schemaVersion: 3;
   files: PlanFile[];
   criteria: PlanCriterion[];
   packages: PlanPackage[];
+  /** Allowed imports the plan relies on. Unlike `packages`, these are never a new dependency. */
+  uses: PlanUse[];
   validation: { path: "static_and_runner" };
   uncertain: { flag: boolean; reasons: UncertainReason[] };
 }
@@ -47,6 +55,8 @@ export type PlanInvalidReason =
   | "action"
   | "criteria"
   | "packages"
+  | "uses"
+  | "navigation"
   | "uncertain";
 
 /** The plan session produced something that is not a usable plan. Carries a fixed reason word only. */
@@ -77,6 +87,33 @@ export class PlanDependencyError extends Error {
     super("agent_plan_needs_dependency");
     this.name = "PlanDependencyError";
   }
+}
+
+const NAVIGATION = "@react-navigation/native";
+
+const SCREEN_FILE = /(^|\/)(?:screens?|pages|views)\/[^/]+\.tsx$|screen\.tsx$/i;
+
+/**
+ * A change that adds a screen to an app that has (or gains) a second one must use real navigation when the
+ * runtime allows it; switching screens with local state is not what the user gets from a real app.
+ */
+function needsNavigation(
+  files: readonly PlanFile[],
+  parent: readonly Pick<Source, "path">[],
+  uses: readonly PlanUse[],
+  allowed?: ReadonlySet<string>,
+): boolean {
+  if (!allowed?.has(NAVIGATION) || uses.some((item) => item.name === NAVIGATION)) {
+    return false;
+  }
+
+  const created = files.filter(
+    (file) => file.action === "create" && SCREEN_FILE.test(file.path.slice("user-app/".length)),
+  );
+
+  const known = parent.filter((file) => SCREEN_FILE.test(file.path)).length;
+
+  return created.length > 0 && created.length + known >= 2;
 }
 
 const NPM_NAME = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
@@ -132,7 +169,12 @@ function extractJson(raw: string): string {
  * or paths all reject, because the plan is model output shaped by the request and the source. `parent`
  * is the parent snapshot's sources (paths relative to `user-app/`), used to check create/modify.
  */
-export function parsePlan(raw: string, parent: readonly Pick<Source, "path">[]): Plan {
+export function parsePlan(
+  raw: string,
+  parent: readonly Pick<Source, "path">[],
+  /** The runtime's allowed imports. When given, every `uses` entry must be one of them. */
+  allowed?: ReadonlySet<string>,
+): Plan {
   if (Buffer.byteLength(raw) > MAX_PLAN_BYTES) {
     fail("too_large");
   }
@@ -150,6 +192,7 @@ export function parsePlan(raw: string, parent: readonly Pick<Source, "path">[]):
     "files",
     "criteria",
     "packages",
+    "uses",
     "validation",
     "uncertain",
   ]);
@@ -220,6 +263,26 @@ export function parsePlan(raw: string, parent: readonly Pick<Source, "path">[]):
     return { name, reason: text(entry.reason, 200, "packages") };
   });
 
+  const usedNames = new Set<string>();
+
+  const uses = list(root.uses, 0, 10, "uses").map((item): PlanUse => {
+    const entry = exactKeys(item, ["name", "reason"]);
+    const name = text(entry.name, 214, "uses");
+
+    // A library that is not allowed is a new dependency and belongs in `packages`, never here.
+    if (!NPM_NAME.test(name) || usedNames.has(name) || (allowed && !allowed.has(name))) {
+      return fail("uses");
+    }
+
+    usedNames.add(name);
+
+    return { name, reason: text(entry.reason, 200, "uses") };
+  });
+
+  if (needsNavigation(files, parent, uses, allowed)) {
+    fail("navigation");
+  }
+
   const validation = exactKeys(root.validation, ["path"]);
 
   if (validation.path !== "static_and_runner") {
@@ -249,6 +312,7 @@ export function parsePlan(raw: string, parent: readonly Pick<Source, "path">[]):
     files,
     criteria,
     packages,
+    uses,
     validation: { path: "static_and_runner" },
     uncertain: { flag: uncertain.flag as boolean, reasons },
   };
@@ -283,5 +347,6 @@ export function planSummary(plan: Plan) {
     files: plan.files.length,
     criteria: plan.criteria.length,
     testable: plan.criteria.filter((criterion) => criterion.testable).length,
+    uses: plan.uses.length,
   };
 }
