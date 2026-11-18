@@ -831,6 +831,8 @@ export async function generateSnapshot(task: AgentTask) {
         outcome: blocked ?? "valid",
         files: summary.files,
         criteria: summary.criteria,
+        // Fixed words only (see UNCERTAIN_REASONS), never plan text.
+        reasons: parsed.uncertain.reasons,
         configHash: runConfig.configHash,
       });
 

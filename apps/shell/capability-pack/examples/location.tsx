@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import * as Location from "expo-location";
 import * as SecureStore from "expo-secure-store";
 import * as TaskManager from "expo-task-manager";
@@ -112,7 +113,7 @@ export default function LocationScreen() {
   };
 
   return (
-    <View style={styles.page}>
+    <SafeAreaView style={styles.page}>
       <Text testID="location-fix" style={styles.message}>
         {fix ?? "No location yet"}
       </Text>
@@ -152,7 +153,7 @@ export default function LocationScreen() {
           <Text style={styles.label}>Open settings</Text>
         </Pressable>
       ) : null}
-    </View>
+    </SafeAreaView>
   );
 }
 

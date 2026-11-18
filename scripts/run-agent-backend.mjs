@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { createRequire } from "node:module";
 import { setTimeout } from "node:timers/promises";
 import { localServerEnv, root } from "./run-build-worker.mjs";
-import { materializeShell, preparePublisher } from "../apps/build-worker/src/materialize.ts";
+import { materializeShell, preparePublisher, warmRunnerSeed } from "../apps/build-worker/src/materialize.ts";
 import { BOOTSTRAP_GROUP, eas, selectChannel } from "../apps/build-worker/src/eas.ts";
 import { backendServer } from "../apps/backend-api/src/index.ts";
 import { consumeAgentJob } from "../apps/agent-worker/src/consumer.ts";
@@ -62,6 +62,13 @@ const commit = env.MORPH_HEAD_SHELL_COMMIT;
 
 if (!/^[a-f0-9]{40}$/.test(commit ?? "")) {
   throw new Error("MORPH_HEAD_SHELL_COMMIT_required");
+}
+
+// Not awaited: dependencies for the pinned shell are installed in the background so the first request finds them.
+if (command !== "serve") {
+  warmRunnerSeed(root, commit).catch((error) =>
+    trace("runner_seed_warm_failed", { errors: safeErrorChain(error) }),
+  );
 }
 
 const publisher = await materializeShell(root, commit);

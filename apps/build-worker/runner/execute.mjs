@@ -10,6 +10,8 @@ import { join } from "node:path";
 
 const root = "/work";
 const cwd = join(root, "apps/shell");
+const SEED_MARKER_NAME = ".morph-seed-complete";
+const SEED_MARKER = join(root, SEED_MARKER_NAME);
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 function check(value, code) {
@@ -477,6 +479,15 @@ try {
     await cp("/input", root, { recursive: true });
     await mkdir("/work/home", { recursive: true });
     run("pnpm", ["install", "--frozen-lockfile", "--ignore-scripts"], root);
+    // Written last: a seed without it was interrupted and must not be copied.
+    await writeFile(SEED_MARKER, "1");
+    console.log(JSON.stringify({ installed: true }));
+  } else if (phase === "clone") {
+    // Offline: the controller mounts a finished install (see ensureSeed) read-only at /seed. -a keeps the relative
+    // symlinks and hard links pnpm's node_modules depends on.
+    check(existsSync(join("/seed", SEED_MARKER_NAME)), "seed_incomplete");
+    run("cp", ["-a", "/seed/.", "/work/"], "/");
+    await mkdir("/work/home", { recursive: true });
     console.log(JSON.stringify({ installed: true }));
   } else if (phase === "export") {
     const baseline = await nativeScan(platform);

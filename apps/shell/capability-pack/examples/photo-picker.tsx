@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Image, Linking, Pressable, StyleSheet, Text, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import * as ImagePicker from "expo-image-picker";
 
 // Picking from the library needs no permission screen. Taking a photo does: ask only after the user chose it,
@@ -44,7 +45,7 @@ export default function PhotoPicker() {
   };
 
   return (
-    <View style={styles.page}>
+    <SafeAreaView style={styles.page}>
       {uri ? (
         <Image
           testID="photo-preview"
@@ -91,7 +92,7 @@ export default function PhotoPicker() {
           <Text style={styles.label}>Open settings</Text>
         </Pressable>
       ) : null}
-    </View>
+    </SafeAreaView>
   );
 }
 

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Linking, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import * as Notifications from "expo-notifications";
 
 // How a notification is shown while the app is open. Set once, when the module loads.
@@ -63,7 +64,7 @@ export default function Reminder() {
   };
 
   return (
-    <View style={styles.page}>
+    <SafeAreaView style={styles.page}>
       <Pressable
         testID="reminder-set"
         accessibilityRole="button"
@@ -98,7 +99,7 @@ export default function Reminder() {
           <Text style={styles.label}>Open settings</Text>
         </Pressable>
       ) : null}
-    </View>
+    </SafeAreaView>
   );
 }
 

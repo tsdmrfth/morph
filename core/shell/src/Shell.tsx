@@ -19,13 +19,11 @@ export function Shell({
     <AuthProvider client={authClient}>
       <SafeAreaProvider>
         <View style={styles.root}>
-          <SafeAreaView style={styles.root}>
-            <AuthGate>
-              <UserAppBoundary>
-                <UserApp />
-              </UserAppBoundary>
-            </AuthGate>
-          </SafeAreaView>
+          <AuthGate>
+            <UserAppBoundary>
+              <UserApp />
+            </UserAppBoundary>
+          </AuthGate>
           <RequestOverlay />
         </View>
       </SafeAreaProvider>
@@ -43,29 +41,31 @@ function AuthGate({ children }: { children: ReactNode }) {
   }
 
   return (
-    <KeyboardAvoidingView
-      style={styles.root}
-      behavior={Platform.OS === "ios" ? "padding" : "height"}
-    >
-      <ScrollView
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={authStyles.content}
-        showsVerticalScrollIndicator={false}
+    <SafeAreaView style={styles.root}>
+      <KeyboardAvoidingView
+        style={styles.root}
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
       >
-        <View style={authStyles.emblem}>
-          <View style={authStyles.emblemMark}>
-            <View style={authStyles.emblemScale}>
-              <MorphMark />
+        <ScrollView
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={authStyles.content}
+          showsVerticalScrollIndicator={false}
+        >
+          <View style={authStyles.emblem}>
+            <View style={authStyles.emblemMark}>
+              <View style={authStyles.emblemScale}>
+                <MorphMark />
+              </View>
             </View>
           </View>
-        </View>
-        <Text accessibilityRole="header" style={authStyles.title}>
-          Welcome back.
-        </Text>
-        <Text style={authStyles.subtitle}>Sign in with your test account.</Text>
-        <AuthPanel />
-      </ScrollView>
-    </KeyboardAvoidingView>
+          <Text accessibilityRole="header" style={authStyles.title}>
+            Welcome back.
+          </Text>
+          <Text style={authStyles.subtitle}>Sign in with your test account.</Text>
+          <AuthPanel />
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
   );
 }
 

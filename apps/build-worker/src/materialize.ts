@@ -14,6 +14,8 @@ import {
 import {
   decodeExport,
   docker,
+  installWorkspace,
+  warmSeed,
   runnerImage,
   runnerTempRoot,
   runContainer,
@@ -220,15 +222,10 @@ async function prepareRunnerExport(repo: string, build: BuildRow, snapshot: Snap
         }),
       );
 
-      await traceSpan("runner_install", {}, () =>
-        runContainer(
-          image,
-          volume,
-          "bridge",
-          {},
-          [{ source: root, target: "/input" }],
-          ["/runner/execute.mjs", "install", build.platform],
-        ),
+      await traceSpan("runner_install", {}, async () =>
+        trace("runner_seed", {
+          outcome: await installWorkspace(image, volume, root, build.platform),
+        }),
       );
 
       console.error(
@@ -391,15 +388,10 @@ export async function testInRunner(
     await traceSpan("runner_volume_creation", {}, () => docker(["volume", "create", volume]));
     volumeCreated = true;
 
-    await traceSpan("runner_install", {}, () =>
-      runContainer(
-        image,
-        volume,
-        "bridge",
-        {},
-        [{ source: root, target: "/input" }],
-        ["/runner/execute.mjs", "install", build.platform],
-      ),
+    await traceSpan("runner_install", {}, async () =>
+      trace("runner_seed", {
+        outcome: await installWorkspace(image, volume, root, build.platform),
+      }),
     );
 
     const raw = await traceSpan("runner_tests", { tests: tests.length }, () =>
@@ -462,4 +454,25 @@ export function decodeTestResults(raw: string, tests: readonly TestFile[]): Test
   return tests.map(
     (file) => reported.get(file.path) ?? { path: file.path, status: "failed", message: "" },
   );
+}
+
+/**
+ * Installs the shell's dependencies into the seed volume before any build asks for them (see installWorkspace),
+ * so the first request after a start does not pay for the install. The runtime manifest is part of the seed's
+ * input, so it is derived exactly as a build derives it.
+ */
+export async function warmRunnerSeed(repo: string, commit: string) {
+  const image = await runnerImage();
+  const root = await materializeShell(repo, commit, manifestOfCommit(repo, commit));
+
+  try {
+    return await traceSpan("runner_seed_warm", {}, async () => {
+      const outcome = await warmSeed(image, root, "ios");
+      trace("runner_seed", { outcome, warmup: true });
+
+      return outcome;
+    });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 }

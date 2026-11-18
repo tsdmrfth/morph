@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import * as LocalAuthentication from "expo-local-authentication";
 import * as SecureStore from "expo-secure-store";
 
@@ -69,22 +70,22 @@ export default function SecureNotes() {
   };
 
   if (gate === "checking") {
-    return <View style={styles.page} testID="notes-checking" />;
+    return <SafeAreaView style={styles.page} testID="notes-checking" />;
   }
 
   if (gate === "unavailable") {
     return (
-      <View style={styles.page}>
+      <SafeAreaView style={styles.page}>
         <Text testID="notes-unavailable" style={styles.message}>
           Set up Face ID or a fingerprint on this phone to keep a private note.
         </Text>
-      </View>
+      </SafeAreaView>
     );
   }
 
   if (gate === "locked") {
     return (
-      <View style={styles.page}>
+      <SafeAreaView style={styles.page}>
         <Pressable
           testID="notes-unlock"
           accessibilityRole="button"
@@ -99,12 +100,12 @@ export default function SecureNotes() {
             {message}
           </Text>
         ) : null}
-      </View>
+      </SafeAreaView>
     );
   }
 
   return (
-    <View style={styles.page}>
+    <SafeAreaView style={styles.page}>
       <TextInput
         testID="notes-input"
         accessibilityLabel="Private note"
@@ -127,7 +128,7 @@ export default function SecureNotes() {
           {message}
         </Text>
       ) : null}
-    </View>
+    </SafeAreaView>
   );
 }
 

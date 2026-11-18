@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 
 export default function Counter() {
   const [count, setCount] = useState(0);
 
   return (
-    <View style={styles.page}>
+    <SafeAreaView style={styles.page}>
       <Text testID="count" accessibilityLiveRegion="polite" style={styles.count}>
         {count}
       </Text>
@@ -18,7 +19,7 @@ export default function Counter() {
       >
         <Text style={styles.label}>Add one</Text>
       </Pressable>
-    </View>
+    </SafeAreaView>
   );
 }
 

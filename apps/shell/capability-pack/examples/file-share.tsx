@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import * as DocumentPicker from "expo-document-picker";
 import * as Sharing from "expo-sharing";
 
@@ -45,7 +46,7 @@ export default function FileShare() {
   };
 
   return (
-    <View style={styles.page}>
+    <SafeAreaView style={styles.page}>
       <Text testID="file-name" style={styles.message}>
         {file
           ? `${file.name}${file.size === undefined ? "" : ` (${file.size} bytes)`}`
@@ -76,7 +77,7 @@ export default function FileShare() {
           {message}
         </Text>
       ) : null}
-    </View>
+    </SafeAreaView>
   );
 }
 

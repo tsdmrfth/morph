@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import * as BackgroundTask from "expo-background-task";
 import * as SecureStore from "expo-secure-store";
 import * as TaskManager from "expo-task-manager";
@@ -67,21 +68,21 @@ export default function BackgroundCheck() {
   };
 
   if (available === null) {
-    return <View style={styles.page} testID="background-checking" />;
+    return <SafeAreaView style={styles.page} testID="background-checking" />;
   }
 
   if (!available) {
     return (
-      <View style={styles.page}>
+      <SafeAreaView style={styles.page}>
         <Text testID="background-unavailable" style={styles.message}>
           Background checks are not available on this device right now.
         </Text>
-      </View>
+      </SafeAreaView>
     );
   }
 
   return (
-    <View style={styles.page}>
+    <SafeAreaView style={styles.page}>
       <Text testID="background-last" style={styles.message}>
         {lastRun ? `Last ran ${lastRun}` : "Has not run yet"}
       </Text>
@@ -99,7 +100,7 @@ export default function BackgroundCheck() {
           {message}
         </Text>
       ) : null}
-    </View>
+    </SafeAreaView>
   );
 }
 

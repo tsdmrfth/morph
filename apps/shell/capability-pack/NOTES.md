@@ -6,6 +6,7 @@ This note, runtime.json and the examples belong to the exact shell binary your a
 - Import only the packages listed under allowedImports in runtime.json, and relative files inside src/.
 - State lives in React (useState, useReducer). There is no network access in this runtime. Anything that must survive a restart goes in expo-secure-store (see below). Device access is only through the packages listed below.
 - Build the layout with View, Text, TextInput, Pressable, FlatList, Switch and StyleSheet from react-native.
+- The shell draws your app edge to edge, under the status bar and the home indicator, and adds no padding of its own. Make the root of every screen a SafeAreaView from "react-native-safe-area-context" that carries the screen background colour (as the examples do), so the colour fills the whole display and the content stays clear of the notch. Inside a navigator the header and tab bar already handle the insets.
 - Keep every control reachable: give pressable elements an accessibilityRole and a label, and a testID for tests.
 - shared types for a future host API are in types/shell-api.d.ts; do not import it while runtime.json does not list it.
 - examples/ shows complete, working screens. Copy their shape, not their text.

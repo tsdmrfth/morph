@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { CameraView, useCameraPermissions } from "expo-camera";
 
 // Ask for the camera only on this screen, handle every permission state, and offer a way out of each one.
@@ -11,12 +12,12 @@ export default function CameraScanner() {
   // Not an object yet while the current state is being read (null, and undefined in the test environment).
   // Check this first: reading permission.granted before it exists throws.
   if (!permission) {
-    return <View style={styles.page} testID="camera-loading" />;
+    return <SafeAreaView style={styles.page} testID="camera-loading" />;
   }
 
   if (!permission.granted) {
     return (
-      <View style={styles.page}>
+      <SafeAreaView style={styles.page}>
         <Text style={styles.message}>This screen needs the camera to scan codes.</Text>
         {permission.canAskAgain ? (
           <Pressable
@@ -40,12 +41,12 @@ export default function CameraScanner() {
             <Text style={styles.label}>Open settings</Text>
           </Pressable>
         )}
-      </View>
+      </SafeAreaView>
     );
   }
 
   return (
-    <View style={styles.page}>
+    <SafeAreaView style={styles.page}>
       <CameraView
         testID="camera-view"
         style={styles.camera}
@@ -76,7 +77,7 @@ export default function CameraScanner() {
           <Text style={styles.label}>Scan again</Text>
         </Pressable>
       ) : null}
-    </View>
+    </SafeAreaView>
   );
 }
 

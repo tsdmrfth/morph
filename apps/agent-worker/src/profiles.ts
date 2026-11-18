@@ -102,7 +102,10 @@ uses: 0-10 allowed imports this change relies on, each with a one-line reason, f
 job the request needs. The coder is told to use them, so list every allowed library you chose and use [] when plain
 React Native is enough. A package that is already allowed goes in uses and must NOT be listed in packages. List a
 package in packages only when no allowed import can do the job.${navigationRule(manifest)} uncertain.flag is true, with 1-3 reasons,
-when you cannot plan safely. Each reason is one of exactly these words: "ambiguous_target" (unclear what to change),
+only when you cannot plan safely. An open-ended request that the app clearly allows, such as "change the theme" or
+"make it look nicer", is not uncertain: read the app, pick one sensible interpretation (for example a new color
+palette applied through the app's existing styles) and plan it, stating that choice in a criterion. Do not ask the
+user to be more specific for a request you can act on. Each reason is one of exactly these words: "ambiguous_target" (unclear what to change),
 "missing_detail" (a needed detail is absent), "out_of_scope" (cannot be done within the app's allowed imports).`;
 
 /** Read-only planning stage: it can look at the workspace but has no way to change it. */

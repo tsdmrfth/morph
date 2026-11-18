@@ -265,3 +265,16 @@ test("test results: only mounted files report, bad records and strangers are fai
 
   assert.equal(decodeTestResults(long, tests)[0]!.message.length, 400);
 });
+
+test("a seed volume is mounted read-only at /seed and only under its own name shape", () => {
+  const seed = `morph-seed-${"a".repeat(32)}`;
+  const args = containerArgs("morph-run-123", "image", "morph-work-123", "none", {}, [], [], seed);
+
+  assert.ok(args.includes(`type=volume,source=${seed},target=/seed,volume-driver=local,readonly`));
+  assert.equal(args[args.indexOf("--network") + 1], "none");
+
+  assert.throws(
+    () => containerArgs("morph-run-123", "image", "morph-work-123", "none", {}, [], [], "other"),
+    /invalid_runner_resource/,
+  );
+});

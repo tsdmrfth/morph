@@ -1,5 +1,6 @@
 import { useReducer } from "react";
 import { StyleSheet, Switch, Text, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 
 interface Settings {
   sound: boolean;
@@ -18,7 +19,7 @@ export default function ToggleSettings() {
   const [settings, dispatch] = useReducer(reduce, { sound: true, reminders: false });
 
   return (
-    <View style={styles.page}>
+    <SafeAreaView style={styles.page}>
       <View style={styles.row}>
         <Text style={styles.label}>Sound</Text>
         <Switch
@@ -37,7 +38,7 @@ export default function ToggleSettings() {
           onValueChange={() => dispatch({ type: "toggle-reminders" })}
         />
       </View>
-    </View>
+    </SafeAreaView>
   );
 }
 

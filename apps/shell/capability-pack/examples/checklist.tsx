@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 
 interface Item {
   id: number;
@@ -28,7 +29,7 @@ export default function Checklist() {
     );
 
   return (
-    <View style={styles.page}>
+    <SafeAreaView style={styles.page}>
       <TextInput
         testID="draft"
         accessibilityLabel="New item"
@@ -52,7 +53,7 @@ export default function Checklist() {
           </Pressable>
         )}
       />
-    </View>
+    </SafeAreaView>
   );
 }
 
