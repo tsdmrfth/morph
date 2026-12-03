@@ -1,5 +1,7 @@
 module.exports = {
   watchman: false,
+  // The first render pulls in the whole shell; hosted CI runners exceed the 5 s default.
+  testTimeout: 30000,
   preset: "jest-expo",
   setupFiles: ["<rootDir>/jest.setup.js"],
   testMatch: ["<rootDir>/__tests__/**/*.test.tsx", "<rootDir>/regression/**/*.test.{ts,tsx}"],

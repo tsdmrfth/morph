@@ -7,6 +7,10 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { docker, runnerImage, runnerTempRoot, runContainer } from "../src/runner.ts";
 
+// The runner forwards the Expo identity, which has no built-in default; fixed test values.
+process.env.EXPO_PROJECT_ID ??= "00000000-0000-4000-8000-000000000000";
+process.env.EXPO_OWNER ??= "test-owner";
+
 test("missing runner image fails closed without a host execution fallback", async () => {
   const before = process.env.MORPH_RUNNER_IMAGE;
 
