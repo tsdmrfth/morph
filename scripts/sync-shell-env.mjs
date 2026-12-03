@@ -40,17 +40,15 @@ if (!isPublic) {
   throw new Error("Only publishable or legacy anon keys may enter the mobile environment");
 }
 
-// Non-secret Expo identity so app.config.ts matches the build worker (optional).
+// Non-secret Expo identity so app.config.ts matches the build worker.
 let identity = "";
 
 for (const name of ["EXPO_PROJECT_ID", "EXPO_OWNER"]) {
-  if (values[name]) {
-    if (!/^[A-Za-z0-9._-]+$/.test(values[name])) {
-      throw new Error(`${name} contains invalid characters`);
-    }
-
-    identity += `${name}=${JSON.stringify(values[name])}\n`;
+  if (!values[name] || !/^[A-Za-z0-9._-]+$/.test(values[name])) {
+    throw new Error(`${name} is missing or invalid in .env (see .env.example)`);
   }
+
+  identity += `${name}=${JSON.stringify(values[name])}\n`;
 }
 
 writeFileSync(

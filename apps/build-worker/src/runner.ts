@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { assert, buildEnv, expoIdentityEnv, PROJECT_ID, run, sha256 } from "./common.ts";
+import { assert, buildEnv, expoIdentityEnv, expoProjectId, run, sha256 } from "./common.ts";
 
 export async function runnerTempRoot(repo: string) {
   // Colima does not share macOS's /var/folders tmpdir by default. This ignored
@@ -170,7 +170,7 @@ export function decodeExport(value: unknown, platform: string, runtime: string) 
   assert(
     data &&
       data.runtimeVersion === runtime &&
-      data.projectId === PROJECT_ID &&
+      data.projectId === expoProjectId() &&
       data.channel === "production" &&
       typeof data.nativeManifestHash === "string" &&
       /^[a-f0-9]{64}$/.test(data.nativeManifestHash),

@@ -4,7 +4,11 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { containerArgs, decodeExport, dockerEnv, writeExport } from "../src/runner.ts";
-import { PROJECT_ID, sha256 } from "../src/common.ts";
+import { sha256 } from "../src/common.ts";
+
+const PROJECT_ID = "11111111-2222-4333-8444-555555555555";
+process.env.EXPO_PROJECT_ID = PROJECT_ID;
+process.env.EXPO_OWNER = "test-owner";
 
 const bundle = "_expo/static/js/ios/test.hbc";
 

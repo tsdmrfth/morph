@@ -1,10 +1,23 @@
 import type { ExpoConfig } from "expo/config";
 
-// Public Expo project identity (never a token or service-role key). Override these with your
-// own EAS project via EXPO_PROJECT_ID / EXPO_OWNER; the defaults belong to the original project
-// and do not grant publishing access. Keep the same values in the build worker's environment.
-const projectId = process.env.EXPO_PROJECT_ID || "700796af-417d-4d13-8ee2-f34cfe4f825c";
-const owner = process.env.EXPO_OWNER || "tsdmrfth";
+// Public Expo project identity (never a token or service-role key). There is no built-in
+// default: every installation uses its own EAS project. Run `pnpm shell:env` (or set the
+// variables in your EAS environment) and use the same values for the build worker.
+function required(name: string): string {
+  const value = process.env[name];
+
+  if (!value) {
+    throw new Error(
+      `${name} is not set. Create an EAS project (pnpm eas init), then set EXPO_PROJECT_ID and ` +
+        "EXPO_OWNER in .env and run `pnpm shell:env`. See README.md.",
+    );
+  }
+
+  return value;
+}
+
+const projectId = required("EXPO_PROJECT_ID");
+const owner = required("EXPO_OWNER");
 
 const config: ExpoConfig = {
   name: "Morph",

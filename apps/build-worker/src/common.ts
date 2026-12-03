@@ -5,25 +5,27 @@ import { trace, traceSpan } from "./trace.ts";
 import { createClient } from "@supabase/supabase-js";
 import type { Database, Json } from "@morph/db";
 
-// Must match the shell's app.config.ts; override both with EXPO_PROJECT_ID / EXPO_OWNER.
-export const PROJECT_ID = process.env.EXPO_PROJECT_ID || "700796af-417d-4d13-8ee2-f34cfe4f825c";
+// Your EAS project ID; must match the shell's app.config.ts. No built-in default.
+export function expoProjectId(): string {
+  const value = process.env.EXPO_PROJECT_ID;
 
-assert(/^[0-9a-f-]{36}$/i.test(PROJECT_ID), "invalid_expo_project_id");
+  assert(value, "missing_EXPO_PROJECT_ID");
+  assert(
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value),
+    "invalid_expo_project_id",
+  );
+
+  return value;
+}
 
 // Non-secret Expo identity forwarded to the runner so app.config.ts resolves identically there.
 export function expoIdentityEnv(): Record<string, string> {
-  const env: Record<string, string> = {};
+  const owner = process.env.EXPO_OWNER;
 
-  for (const key of ["EXPO_PROJECT_ID", "EXPO_OWNER"]) {
-    const value = process.env[key];
+  assert(owner, "missing_EXPO_OWNER");
+  assert(/^[A-Za-z0-9._-]+$/.test(owner), "invalid_expo_identity");
 
-    if (value) {
-      assert(/^[A-Za-z0-9._-]+$/.test(value), "invalid_expo_identity");
-      env[key] = value;
-    }
-  }
-
-  return env;
+  return { EXPO_PROJECT_ID: expoProjectId(), EXPO_OWNER: owner };
 }
 
 export const sha256 = (bytes: string | Uint8Array) =>
