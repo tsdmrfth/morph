@@ -86,7 +86,7 @@ pnpm --filter @morph/shell ios
 pnpm --filter @morph/shell android
 ```
 
-Before building or publishing your own app, replace the Expo owner/project ID in `apps/shell/app.config.ts` and the matching `PROJECT_ID` in `apps/build-worker/src/common.ts`. Update the slug, native identifiers, and URL scheme for your app. The checked-in Expo identity belongs to the original Morph project; it does not grant publishing access.
+Before building or publishing your own app, set `EXPO_OWNER` and `EXPO_PROJECT_ID` (see `.env.example`) to your own EAS project. The build worker and runner read them from `.env`; the shell reads them from `apps/shell/.env.local` and your EAS environment, so use the same values everywhere. Update the slug, native identifiers, and URL scheme for your app. The built-in defaults belong to the original Morph project; it does not grant publishing access.
 
 Configure the same public Supabase values in the EAS `production` environment as `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. The checked-in build profiles target the `production` channel.
 

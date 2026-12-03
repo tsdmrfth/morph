@@ -5,7 +5,26 @@ import { trace, traceSpan } from "./trace.ts";
 import { createClient } from "@supabase/supabase-js";
 import type { Database, Json } from "@morph/db";
 
-export const PROJECT_ID = "700796af-417d-4d13-8ee2-f34cfe4f825c";
+// Must match the shell's app.config.ts; override both with EXPO_PROJECT_ID / EXPO_OWNER.
+export const PROJECT_ID = process.env.EXPO_PROJECT_ID || "700796af-417d-4d13-8ee2-f34cfe4f825c";
+
+assert(/^[0-9a-f-]{36}$/i.test(PROJECT_ID), "invalid_expo_project_id");
+
+// Non-secret Expo identity forwarded to the runner so app.config.ts resolves identically there.
+export function expoIdentityEnv(): Record<string, string> {
+  const env: Record<string, string> = {};
+
+  for (const key of ["EXPO_PROJECT_ID", "EXPO_OWNER"]) {
+    const value = process.env[key];
+
+    if (value) {
+      assert(/^[A-Za-z0-9._-]+$/.test(value), "invalid_expo_identity");
+      env[key] = value;
+    }
+  }
+
+  return env;
+}
 
 export const sha256 = (bytes: string | Uint8Array) =>
   createHash("sha256").update(bytes).digest("hex");

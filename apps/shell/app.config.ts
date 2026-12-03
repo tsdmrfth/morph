@@ -1,8 +1,10 @@
 import type { ExpoConfig } from "expo/config";
 
-// Public project identity, never an EXPO_PUBLIC token or service-role key.
-const projectId = "700796af-417d-4d13-8ee2-f34cfe4f825c";
-const owner = "tsdmrfth";
+// Public Expo project identity (never a token or service-role key). Override these with your
+// own EAS project via EXPO_PROJECT_ID / EXPO_OWNER; the defaults belong to the original project
+// and do not grant publishing access. Keep the same values in the build worker's environment.
+const projectId = process.env.EXPO_PROJECT_ID || "700796af-417d-4d13-8ee2-f34cfe4f825c";
+const owner = process.env.EXPO_OWNER || "tsdmrfth";
 
 const config: ExpoConfig = {
   name: "Morph",

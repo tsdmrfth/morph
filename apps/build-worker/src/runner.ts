@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { assert, buildEnv, PROJECT_ID, run, sha256 } from "./common.ts";
+import { assert, buildEnv, expoIdentityEnv, PROJECT_ID, run, sha256 } from "./common.ts";
 
 export async function runnerTempRoot(repo: string) {
   // Colima does not share macOS's /var/folders tmpdir by default. This ignored
@@ -118,6 +118,7 @@ export function containerArgs(
     HOME: "/work/home",
     TMPDIR: "/tmp",
     PATH: "/usr/local/bin:/usr/bin:/bin",
+    ...expoIdentityEnv(),
   };
 
   for (const [key, value] of Object.entries(env)) {
