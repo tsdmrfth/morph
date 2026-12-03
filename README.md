@@ -1,5 +1,11 @@
 # Morph
 
+![CI](https://github.com/tsdmrfth/morph/actions/workflows/ci.yml/badge.svg)
+![License](https://img.shields.io/badge/license-MIT-blue)
+![Status](https://img.shields.io/badge/status-experimental%20MVP-orange)
+![Expo SDK](https://img.shields.io/badge/Expo%20SDK-58-000020?logo=expo)
+![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)
+
 Build and evolve mobile apps through natural language.
 
 Morph is an experimental mobile app builder. Describe a change inside the app, follow an AI agent as it edits the app source, and receive the result through an Expo over-the-air update.
@@ -13,6 +19,18 @@ The React Native shell provides authentication, a request composer, live progres
 3. A Claude agent edits a scoped copy of the user app.
 4. Validation and an isolated Docker runner check the resulting snapshot.
 5. The worker publishes a compatible EAS update, which the device can download and apply.
+
+```mermaid
+flowchart LR
+    U[Mobile shell] -->|POST /requests| API[Backend API]
+    API --> Q[(Postgres job queue)]
+    Q --> A[Agent worker<br/>Claude Agent SDK]
+    A -->|child snapshot| V[Validation + self-repair]
+    V --> B[Build worker<br/>isolated Docker runner]
+    B -->|publish| E[EAS Update]
+    E -->|OTA| U
+    A -. live events .-> U
+```
 
 Snapshots pin the shell commit, source manifest, dependency lockfile, and native runtime. Request, agent, and build logs are stored locally under `.morph/logs/`.
 
@@ -138,6 +156,17 @@ The shell and user app share a JavaScript runtime. The render error boundary han
 
 The operator CLI workspace is a placeholder. Current operator commands run through the build-worker entry point.
 
+## Documentation
+
+| Doc | Topic |
+| --- | --- |
+| [docs/AGENT-ORCHESTRATION-PLAN.md](docs/AGENT-ORCHESTRATION-PLAN.md) | Agent orchestration decisions, status and progress log |
+| [docs/AGENT-TOOLING-PLAN.md](docs/AGENT-TOOLING-PLAN.md) | Planned documentation, planning and skill tooling for the agent |
+
+## Contributing
+
+Issues and ideas are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md). Please report security problems privately as described in [SECURITY.md](SECURITY.md).
+
 ## License
 
-No open-source license has been granted yet. Workspace packages are currently marked `UNLICENSED`.
+[MIT](LICENSE)

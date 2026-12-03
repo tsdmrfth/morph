@@ -6,7 +6,7 @@ import type { Client } from "../../build-worker/src/common.ts";
 const group = "11111111-1111-4111-8111-111111111111";
 
 const body = {
-  request: "S0 ekranına sayaç ekle",
+  request: "Add a counter to the S0 screen",
   runtimeVersion: "v2",
   platform: "ios",
   updateGroupId: group,

@@ -110,7 +110,7 @@ test("closing and reopening the panel preserves the draft and leaves UserApp mou
   await act(async () =>
     tree.root
       .findByProps({ accessibilityLabel: "App change request" })
-      .props.onChangeText("Merhaba Fatih"),
+      .props.onChangeText("Hello world"),
   );
 
   await act(async () => tree.root.findByProps({ testID: "request-settings" }).props.onPress());
@@ -122,7 +122,7 @@ test("closing and reopening the panel preserves the draft and leaves UserApp mou
   expect(tree.root.findByProps({ testID: "settings-sheet" }).props.visible).toBe(true);
 
   expect(tree.root.findByProps({ accessibilityLabel: "App change request" }).props.value).toBe(
-    "Merhaba Fatih",
+    "Hello world",
   );
 
   await act(async () =>
@@ -137,7 +137,7 @@ test("closing and reopening the panel preserves the draft and leaves UserApp mou
   await act(async () => tree.root.findByProps({ testID: "morph-overlay" }).props.onPress());
 
   expect(tree.root.findByProps({ accessibilityLabel: "App change request" }).props.value).toBe(
-    "Merhaba Fatih",
+    "Hello world",
   );
 
   expect(unmounted).not.toHaveBeenCalled();
@@ -314,7 +314,7 @@ test("authenticated mobile request publishes and shows only its current durable 
 
     tree.root
       .findByProps({ accessibilityLabel: "App change request" })
-      .props.onChangeText("Sayaç ekle");
+      .props.onChangeText("Add a counter");
   });
 
   await act(async () => tree.root.findByProps({ testID: "request-submit" }).props.onPress());
@@ -324,7 +324,7 @@ test("authenticated mobile request publishes and shows only its current durable 
   expect(JSON.parse(options.body)).toMatchObject({
     publish: true,
     updateId: "11111111-1111-4111-8111-111111111111",
-    request: "Sayaç ekle",
+    request: "Add a counter",
   });
 
   expect(renderedText(tree)).not.toContain("Updating your app…");
@@ -393,7 +393,7 @@ test("an old saved request offline stays unverified and its backend can be corre
 
   await act(async () => tree.root.findByProps({ testID: "morph-overlay" }).props.onPress());
   expect(renderedText(tree)).toContain("Waiting for a connection…");
-  expect(renderedText(tree)).not.toContain("Çalışıyor…");
+  expect(renderedText(tree)).not.toContain("Sending your request…");
   expect(tree.root.findByProps({ testID: "request-submit" }).props.disabled).toBe(true);
 
   await act(async () =>
@@ -448,7 +448,7 @@ test("mobile request rejects a non-HTTPS backend before transmitting a session",
 
     tree.root
       .findByProps({ accessibilityLabel: "App change request" })
-      .props.onChangeText("Sayaç ekle");
+      .props.onChangeText("Add a counter");
   });
 
   await act(async () => tree.root.findByProps({ testID: "request-submit" }).props.onPress());
@@ -509,7 +509,7 @@ test("version history reads only the owner's platform and distinguishes publishe
     publication_state: "published",
     created_at: "2026-11-04T10:00:00Z",
     operation: "publish",
-    app_snapshots: { request_summary: "Ana ekran düzenlendi" },
+    app_snapshots: { request_summary: "Home screen edited" },
   };
 
   const query = {

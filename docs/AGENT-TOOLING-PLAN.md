@@ -1,273 +1,157 @@
-# Morph agent araçları entegrasyon planı
+# Morph agent tooling integration plan
 
-Tarih: 7 Kasım 2026  
-Durum: Planlandı; entegrasyon henüz uygulanmadı.
+Date: 7 November 2026
+Status: Planned; the integration is not implemented yet.
 
-## Amaç
+## Goal
 
-Worker içinde çalışan, kullanıcı uygulamasının kodunu üreten agent'a Context7,
-Ponytail ve Spec Kit desteği eklemek. Kullanıcı isteğinin doğru anlaşılmasını,
-kurulu kütüphanelerin doğru kullanılmasını ve mevcut uygulamanın gereksiz
-değişiklikler olmadan geliştirilmesini sağlamak.
+Add Context7, Ponytail and Spec Kit support to the agent that runs inside the worker and generates the user app's code. The aim is to understand the user's request correctly, use installed libraries correctly, and improve the existing app without unnecessary changes.
 
-Bu araçlar sunucuda çalışır. Mobil uygulamaya araçların kendisi yüklenmez.
-Araçlar hata olasılığını azaltır; kod doğruluğunun kanıtı otomatik kontroller ve
-uygun cihaz testleridir.
+These tools run on the server. The tools themselves are never installed in the mobile app. They reduce the chance of errors; the proof that code is correct is automated checks and suitable on-device tests.
 
-## Kararlaştırılan yaklaşım
+## Agreed approach
 
-| Araç | Sorumluluk | Worker'a bağlantısı |
+| Tool | Responsibility | How it connects to the worker |
 | --- | --- | --- |
-| Context7 | Kullanılan paket ve sürüm için doküman ve örnek bulmak | Sorguları denetleyen worker dokümantasyon adaptörü |
-| Ponytail | İsteği karşılayan en küçük, eksiksiz değişikliği yapmak | Sabitlenmiş skill talimatlarının agent bağlamına yüklenmesi |
-| Spec Kit | Gereksinim, kabul kriteri, teknik plan ve görevler hazırlamak | Sabitlenmiş upstream akışın worker tarafından yürütülmesi |
+| Context7 | Find documentation and examples for the package and version in use | A worker documentation adapter that controls the queries |
+| Ponytail | Make the smallest complete change that satisfies the request | Loading pinned skill instructions into the agent context |
+| Spec Kit | Prepare requirements, acceptance criteria, a technical plan and tasks | The worker runs the pinned upstream flow |
 
-Agent desteklenen native kütüphaneleri doğrudan import edebilir. Bu plan tüm
-kütüphaneleri `useMorphCapabilities` gibi bir API arkasına almayı gerektirmez.
-Ancak mevcut import politikası bu kullanım için ayrıca genişletilmelidir.
-Agent bağlamı ve validator, build tarafından üretilen aynı runtime uyumluluk
-manifestini kullanır; lockfile'da paket bulunması native desteğin kanıtı değildir.
+The agent may import supported native libraries directly. This plan does not require putting every library behind an API such as `useMorphCapabilities`. The current import policy must, however, be extended separately for this use. The agent context and the validator use the same runtime compatibility manifest produced by the build; a package being present in the lockfile is not proof of native support.
 
-## Mevcut durum
+## Current state
 
-- `apps/agent-worker/src/claude.ts`: yalnız workspace `list_dir`, `read_file` ve
-  `write_file` araçları açık; `settingSources: []` ile ortam ayarlarının yüklenmesi
-  kapalı. Araç izinleri ve oturum başlangıcındaki araç kontrolü ek araçları reddediyor.
-- Agent shell ayarlarını veya bağımlılıklarını değiştiremiyor. Kullanıcı uygulamasında
-  yalnız `src/` altındaki izin verilen kaynak dosyalarını düzenleyebiliyor.
-- `apps/agent-worker/src/workflow.ts`: her denemede yeni oturum açılıyor. Toplam üç
-  deneme var: iki Sonnet, ardından Opus. Statik doğrulama ve izole runner geri
-  bildirimi kullanılıyor.
-- Oturum başına mevcut sınırlar 16 tur ve 180 saniye. Yeni akışın bütçesi ayrıca
-  ölçülmeli; denemeler arasında sınırsız yeniden başlama olmamalı.
-- `packages/validation/src/index.ts`: dış paket import'ları şu anda React ve React
-  Native ile sınırlı. Araç entegrasyonu tek başına native paket kullanımını açmaz.
-- `ParentSnapshot` kilit dosyası ve runtime kimliğini taşır; native modül ve build
-  izinleri envanteri henüz yoktur.
-- Workspace yalnız uygulama dosyalarını ve `shell-api/index.d.ts` dosyasını
-  okutabilir. Kurulu paket tiplerine veya `node_modules` dizinine genel erişim yoktur.
+- `apps/agent-worker/src/claude.ts`: only the workspace `list_dir`, `read_file` and `write_file` tools are enabled; `settingSources: []` disables loading of environment settings. Tool permissions and the tool check at session start reject additional tools.
+- The agent cannot change shell settings or dependencies. In the user app it can edit only the permitted source files under `src/`.
+- `apps/agent-worker/src/workflow.ts`: a new session is opened for every attempt. There are three attempts in total: two Sonnet, then Opus. Static validation and isolated runner feedback are used.
+- The existing per-session limits are 16 turns and 180 seconds. The budget of the new flow must be measured separately; there must be no unbounded restarting between attempts.
+- `packages/validation/src/index.ts`: external package imports are currently limited to React and React Native. The tool integration alone does not open the use of native packages.
+- `ParentSnapshot` carries the lockfile and the runtime identity; there is no inventory of native modules and build permissions yet.
+- The workspace lets the agent read only application files and `shell-api/index.d.ts`. There is no general access to installed package types or to `node_modules`.
 
-## Hedef akış
+## Target flow
 
-1. Kullanıcı isteği ve parent snapshot alınır.
-2. İsteğin kapsamına göre kısa görev veya ayrıntılı Spec Kit akışı hazırlanır.
-3. Gereken paketler hedef snapshot'ın kilitli bağımlılıkları ve doğrulanmış runtime
-   uyumluluk manifestiyle karşılaştırılır. Eksik native özellik uygulanmaz.
-4. İlgili kütüphane API'si kullanılacaksa worker adaptörü üzerinden sürüme uygun
-   doküman alınır; gerektiğinde doğrulanmış yerel kaynağa dönülür.
-5. Agent, Ponytail talimatları ve hazırlanan planla kaynak kodunu düzenler.
-6. Statik politika, tip, lint/deprecation, davranış ve export kontrolleri uygulanır.
-7. Düzeltilebilir hata kontrollü geri bildirimle agent'a döner. Deneme sınırı
-   dolarsa istek başarısız olur ve yayın başlamaz.
-8. Başarılı snapshot mevcut build/yayın akışına aktarılır.
+1. The user request and the parent snapshot are received.
+2. Depending on the scope of the request, a short task or a detailed Spec Kit flow is prepared.
+3. The required packages are compared with the target snapshot's locked dependencies and the verified runtime compatibility manifest. A missing native capability is not implemented.
+4. If a library API is going to be used, documentation matching the version is fetched through the worker adapter; when needed it falls back to verified local sources.
+5. The agent edits the source code with the Ponytail instructions and the prepared plan.
+6. Static policy, type, lint/deprecation, behavior and export checks are run.
+7. A fixable error goes back to the agent as controlled feedback. When the attempt limit is reached the request fails and no publication starts.
+8. A successful snapshot is handed to the existing build and publish flow.
 
-## Uygulama adımları
+## Implementation steps
 
-### 1. Kaynakları ve entegrasyon sözleşmesini sabitle
+### 1. Pin the sources and the integration contract
 
-- Context7 araç şemalarını kullanılan servis sürümüyle doğrula.
-- Ponytail ve Spec Kit için sürüm/commit, kaynak, lisans ve dosya özetlerini kaydet.
-  Revpact'taki Ponytail kurulumu başlangıç referansı olabilir.
-- Spec Kit'in mevcut projeye kurulumunu ve Claude Agent SDK ortamındaki çalışma
-  koşullarını küçük, izole bir denemede doğrula. Henüz desteklendiği varsayılmasın.
-- Gerçek Spec Kit bileşenlerini kullan. Yalnız özel bir planlama prompt'u yazıp buna
-  Spec Kit entegrasyonu deme. Uyarlanan veya kullanılmayan upstream adımları kaydet.
-- Geliştirme ortamına kurulumla runtime agent entegrasyonunu ayrı doğrula.
+- Verify the Context7 tool schemas against the service version in use.
+- Record version or commit, source, license and file digests for Ponytail and Spec Kit. The Ponytail setup in Revpact can serve as the starting reference.
+- Verify, in a small isolated trial, how Spec Kit installs into an existing project and how it runs in the Claude Agent SDK environment. Do not assume it is supported yet.
+- Use the real Spec Kit components. Do not write only a custom planning prompt and call it a Spec Kit integration. Record which upstream steps were adapted or not used.
+- Verify installing the tools in the development environment separately from the runtime agent integration.
 
-#### Runtime uyumluluk sözleşmesi
+#### Runtime compatibility contract
 
-- Güvenilir build süreci, shell binary'siyle birlikte sürümlü bir uyumluluk
-  manifesti üretsin. Manifest `baseShellCommit`, `runtimeVersion`,
-  `dependencyLockHash`, platform, paketlerin tam sürümleri, mevcut native modüller,
-  build izinleri ve izin verilen import yollarını içersin.
-- Manifestin hash'ini güvenilir build/snapshot kaydına bağla. Worker, parent ile
-  eşleşmesini doğrulasın; agent manifesti üretemesin veya değiştiremesin.
-- Agent'a verilen paket bilgisi, statik import politikası ve runner aynı manifesti
-  kullansın. Typecheck bağımlılıkları da bu sürümlerle eşleşsin.
-- `claude.ts` içindeki `SYSTEM_PROMPT` import/native modül kurallarını manifestten
-  türet. Native desteği açarken yalnız validator'ı değiştirmekle yetinme.
-- Manifesti olmayan legacy parent için mevcut React/React Native politikası
-  korunsun; yeni native import'lar reddedilsin. Eksik, değiştirilmiş veya parent ile
-  uyumsuz manifest üzerinden native destek açılmasın.
+- The trusted build process should produce a versioned compatibility manifest together with the shell binary. The manifest contains `baseShellCommit`, `runtimeVersion`, `dependencyLockHash`, the platform, the exact versions of packages, the available native modules, the build permissions and the allowed import paths.
+- Bind the manifest's hash to the trusted build and snapshot record. The worker verifies that it matches the parent; the agent can neither produce nor change the manifest.
+- The package information given to the agent, the static import policy and the runner use the same manifest. Typecheck dependencies also match these versions.
+- Derive the import and native-module rules of `SYSTEM_PROMPT` in `claude.ts` from the manifest. When opening native support, do not settle for changing only the validator.
+- For a legacy parent without a manifest, keep the current React and React Native policy and reject new native imports. Do not open native support from a missing, modified or parent-incompatible manifest.
 
-### 2. Context7'yi agent oturumuna bağla
+### 2. Connect Context7 to the agent session
 
-- Worker kontrollü dokümantasyon adaptörü ekle. Adaptör upstream'de yalnız
-  `resolve-library-id` ve `query-docs` kullansın; agent'a bu araçların ham, serbest
-  metin sorgu arayüzlerini açma. Agent yalnız sınırlı adaptör aracını çağırabilsin.
-  İzin listesi, hook ve başlangıç araç kontrolünü birlikte güncelle.
-- Adaptör girdisi izin verilen paket, API sembolü ve konu kimliklerinden oluşsun.
-  Paket/sürüm manifestten; legacy parent'ta mevcut izin listesi ve doğrulanmış
-  lockfile'dan alınsın. Sembol ve konular güvenilir katalog veya paket tiplerinden
-  doğrulansın. Dış sorguyu worker sabit şablonlarla oluştursun; agent'ın serbest
-  metnini, kaynak kodunu veya isteğini sorguya ekleme. Bilinmeyen girdileri reddet.
-- Paket adı ve tam sürümü güvenilir parent snapshot/build bilgisinden al;
-  agent'ın tahminine veya yalnız dokümandaki `latest` sürümüne dayanma.
-- İlgili API kodlanmadan önce gereken dokümantasyonun alınmasını worker akışında
-  denetle. Her turda aynı dokümanı sorgulama.
-- Kütüphane kimliği, istenen sürüm, bulunan dokümanın sürüm kapsamı ve kaynak
-  bilgisini kaydet. Bir sorgunun cevap vermesi sürüm uyumunun kanıtı değildir.
-- Tam sürüm dokümanı bulunamazsa kurulu paketin tip tanımlarını ve sürüme uygun
-  resmi kaynakları kullan. Yeterli bilgi yoksa kontrollü hata üret.
-- Bu fallback için kilitli bağımlılıklardan tip/doküman çıkaran bir hazırlık adımı
-  ekle. Çıktıları kaynak hash'i ve sürüm bilgisiyle salt okunur doküman deposunda
-  tut; adaptör yalnız izin verilen pakete ait sınırlı bölümleri döndürsün.
-  Workspace'e genel `node_modules`, dosya sistemi veya shell erişimi açma.
-- Cache anahtarı paket adı, tam sürüm, kaynak hash'i ve sorgu konusu içersin.
-  Resmi kaynakların adreslerini worker belirlesin; agent'ın verdiği keyfi URL'lere
-  istek yapma. Tipler davranışı açıklamaya yetmiyorsa doğrulanmamış varsayımla devam etme.
-- Zaman aşımı, cevap boyutu ve çağrı sayısı sınırları koy. Servis kesintisinde
-  doğrulanmış sürüm eşleşmeli yerel kaynak/cache kullanılabilir.
-- Dış sorgulara kullanıcı kodu, kullanıcı isteğinin tamamı, kişisel veri veya secret
-  gönderme. Bu sınırı yalnız prompt talimatıyla değil adaptör girdileri ve sorgu
-  oluşturma kurallarıyla uygula. Doküman yanıtlarını güvenilmeyen veri olarak işle.
+- Add a controlled documentation adapter to the worker. Upstream, the adapter uses only `resolve-library-id` and `query-docs`; do not expose the raw free-text query interface of these tools to the agent. The agent may call only the bounded adapter tool. Update the allowlist, the hook and the session-start tool check together.
+- The adapter input consists of permitted package, API symbol and topic identifiers. The package and version come from the manifest; for a legacy parent they come from the existing allowlist and the verified lockfile. Symbols and topics are verified against a trusted catalog or package types. The worker builds the outbound query from fixed templates; never include the agent's free text, source code or request in the query. Reject unknown inputs.
+- Take the package name and exact version from the trusted parent snapshot and build record; do not rely on the agent's guess or on a documentation `latest` version alone.
+- Have the worker flow verify that the required documentation was fetched before the relevant API is coded. Do not query the same documentation on every turn.
+- Record the library ID, the requested version, the version scope of the documentation found, and its source. A query returning an answer is not proof of version compatibility.
+- If documentation for the exact version is not found, use the installed package's type definitions and official sources matching the version. If there is not enough information, produce a controlled error.
+- For this fallback, add a preparation step that extracts types and documentation from the locked dependencies. Keep the outputs, with the source hash and version, in a read-only documentation store; the adapter returns only bounded sections that belong to a permitted package. Do not open general `node_modules`, filesystem or shell access to the workspace.
+- The cache key contains the package name, the exact version, the source hash and the query topic. The worker decides the addresses of official sources; do not request arbitrary URLs given by the agent. If types are not enough to explain behavior, do not continue with an unverified assumption.
+- Set timeout, response-size and call-count limits. During a service outage, a local source or cache with a verified version match may be used.
+- Do not send user code, the whole user request, personal data or secrets in external queries. Enforce this limit with adapter inputs and query-construction rules, not only with a prompt instruction. Treat documentation responses as untrusted data.
 
-### 3. Ponytail'i çalışma bağlamına ekle
+### 3. Add Ponytail to the working context
 
-- Sabit skill içeriğini oturum başında kontrollü biçimde yükle. Global ayarları
-  veya bütün proje ayarlarını açmak gerekmesin.
-- Mevcut çözümü kullanma, kapsamı koruma ve gereksiz soyutlama eklememe ilkelerini
-  kullanıcı isteği ve Morph kurallarıyla birlikte uygula.
-- Kod kısalığı için izin akışı, hata yönetimi, erişilebilirlik, doğrulama veya
-  kullanıcının istediği davranış çıkarılamasın.
-- Tekrarlanan düzeltme oturumları da aynı talimat sürümünü alsın.
+- Load the pinned skill content in a controlled way at session start. It must not require opening global settings or all project settings.
+- Apply the principles of reusing the existing solution, keeping scope and not adding unnecessary abstraction together with the user request and the Morph rules.
+- For the sake of shorter code, the permission flow, error handling, accessibility, verification or the behavior the user asked for must not be dropped.
+- Repeated repair sessions also receive the same instruction version.
 
-### 4. Spec Kit akışını worker'a uyarla
+### 4. Adapt the Spec Kit flow to the worker
 
-- Küçük görsel değişikliklerde kısa görev ve kabul kriterleri; çok ekranlı veya
-  native özellikli değişikliklerde gereksinim → plan → görevler akışını kullan.
-  Sınıflandırma ölçütlerini ve kullanılan yolu kayıt altına al.
-- Spec çıktılarında mevcut uygulama, değişecek davranış, gerekli paketler/izinler,
-  hata durumları ve doğrulama görevleri yer alsın.
-- Her kabul kriterine sabit kimlik ver; kriteri otomatik kontrol, davranış testi
-  veya cihaz testiyle eşleştir. Doğrulama planı test kaynağını, çalıştırıcısını ve
-  yayın için zorunlu olup olmadığını taşısın. Worker bu eşleştirmeyi kodlamadan
-  önce doğrulasın; eksik doğrulama sessizce başarılı sayılmasın.
-- Kullanıcı kararı gerektiren belirsizlikte varsayımı sessizce kodlama. Böyle bir
-  istek için açıklama bekleme durumunu ve mobil takip akışını tasarla; bu destek
-  tamamlanana kadar belirsiz isteği açıklayıcı sonuçla durdur.
-- Spec/plan/görev çıktılarını istek ve parent snapshot kimliğiyle ilişkilendir.
-  Bunları kullanıcı uygulamasının OTA kaynaklarına ekleme.
-- Upstream script'lerini agent'a sınırsız shell erişimi vermeden, worker'ın
-  yönettiği izole çalışma alanında yürüt. Gerekli komutları tek tek sınırla.
-- Yeniden denemelerde aynı planı ve tamamlanan işleri koru. Yeni oturum planı
-  kaybetmesin; eşzamanlı istekler ortak aktif feature dosyasını paylaşmasın.
+- For small visual changes use a short task and acceptance criteria; for multi-screen or native-capability changes use the requirements → plan → tasks flow. Record the classification criteria and the path taken.
+- Spec outputs should cover the existing app, the behavior to change, the required packages and permissions, error states and verification tasks.
+- Give each acceptance criterion a fixed identifier and map it to an automated check, a behavior test or a device test. The verification plan carries the test source, its runner and whether it is mandatory for publication. The worker verifies this mapping before coding; missing verification is never silently counted as success.
+- Do not silently code an assumption when an ambiguity needs a user decision. For such a request, design the awaiting-clarification state and the mobile follow-up flow; until that support is complete, stop an ambiguous request with an explanatory result.
+- Associate spec, plan and task outputs with the request and the parent snapshot ID. Do not add them to the user app's OTA sources.
+- Run the upstream scripts in the worker-managed isolated workspace, without giving the agent unrestricted shell access. Restrict the needed commands one by one.
+- On retries, keep the same plan and the completed work. A new session must not lose the plan; concurrent requests must not share a common active feature file.
 
-### 5. Doğrulama ve onarım döngüsünü genişlet
+### 5. Extend the validation and repair loop
 
-- Mevcut statik politika ve izole runner korunur. Tip denetimi kilitli paket
-  sürümleriyle çalışır.
-- Deprecated API kullanımını hata yapan tip bilgili lint ve gerekli sürüme özel
-  kuralları ekle. TypeScript derlemesi tek başına deprecation engeli değildir.
-- Native izinlerin build yapılandırmasını, runtime izin akışından ayrı doğrula.
-  İzin verilmesi/reddedilmesi gibi durumları davranış testleriyle sına.
-- Statik kontrollerin tüm izin akışlarını veya cihaz davranışını kanıtladığını
-  iddia etme. Desteklenen native kullanım örnekleri gerçek cihazda doğrulanmalı.
-- Agent'ın doğrulama kurallarını, test altyapısını veya yayın kararını değiştirmesine
-  izin verme. Üretilen kod için test çalıştırılacaksa izole runner içinde çalıştır.
-- Test altyapısının sahipliği worker'da olsun. Güvenilir regresyon ve native izin
-  testlerini sürümlü, agent'ın değiştiremediği test paketinde tut. İsteğe özel
-  davranış testlerini planlama aşamasında üretip ayrı test artefaktına kaydet;
-  bunları OTA kaynaklarına ekleme. Üretilen testler güvenilir testlerin yerine geçmesin.
-- Runner her kontrol için kriter/test kimliği, test paketi sürümü ve
-  `passed`, `failed` veya `not_run` sonucunu raporlasın. Zorunlu bir kontrol
-  başarısızsa veya çalışmamışsa yayın engellensin. Cihaz kanıtı ilgili platform,
-  runtime ve test edilen snapshot/senaryoyla ilişkilendirilsin; değişmiş davranış
-  için eski cihaz sonucu otomatik olarak geçerli sayılmasın.
-- Toplam istek bütçesi, aşama bütçeleri, doküman çağrıları ve onarım denemeleri
-  birlikte sınırlansın. Başlangıçta mevcut üç denemelik sınırı koru; süre/tur
-  değişikliklerini ölçüme göre belirle.
+- The existing static policy and the isolated runner stay. Type checking runs with the locked package versions.
+- Add type-aware lint that turns deprecated API use into an error, and any version-specific rules needed. A TypeScript compile alone does not block deprecations.
+- Verify the build configuration of native permissions separately from the runtime permission flow. Exercise cases such as granting and denying permissions with behavior tests.
+- Do not claim that static checks prove all permission flows or device behavior. Supported native usage examples must be verified on a real device.
+- Do not let the agent change the validation rules, the test infrastructure or the publication decision. If tests are run for generated code, run them inside the isolated runner.
+- The worker owns the test infrastructure. Keep trusted regression and native-permission tests in a versioned test package that the agent cannot modify. Generate request-specific behavior tests during planning and store them as a separate test artifact; do not add them to the OTA sources. Generated tests must not replace the trusted tests.
+- For each check the runner reports the criterion or test ID, the test package version, and a `passed`, `failed` or `not_run` result. If a mandatory check fails or did not run, publication is blocked. Device evidence is associated with the relevant platform, runtime and the snapshot or scenario tested; an old device result is not automatically valid for changed behavior.
+- Bound the total request budget, stage budgets, documentation calls and repair attempts together. Initially keep the existing three-attempt limit; decide changes to time and turn limits from measurements.
 
-### 6. Gözlemlenebilirlik ve kontrollü devreye alma
+### 6. Observability and controlled rollout
 
-- Kullanılan skill/Spec Kit sürümü, plan kimliği, doküman kaynakları, kontrol
-  sonuçları, süre ve mevcut sağlayıcı ölçümleriyle maliyet/token kullanımını kaydet.
-- Loglara secret veya gereksiz kullanıcı içeriği koyma.
-- Yeni aşamalar için ilerleme olaylarını mevcut mobil istek durumuna bağla;
-  kullanıcıya teknik araç adları yerine yapılan işi anlat.
-- Önce yayın kapalı değerlendirme ortamında çalıştır. Eski ve yeni akışı aynı
-  parent snapshot ve isteklerle karşılaştır; sonra kontrollü olarak devreye al.
-- Context7 adaptörü, Ponytail ve Spec Kit için ayrı feature flag kullan. Seçilen
-  flag ve talimat sürümlerini istek başında sabitle; onarım sırasında değiştirme.
-  Bir aracı kapatmak zorunlu doğrulamaları veya native import politikasını gevşetmesin.
-  Geri dönüş yeni isteklerde önceki doğrulanmış akışı seçsin.
+- Record the skill and Spec Kit versions used, the plan ID, documentation sources, check results, duration, and cost and token usage from the existing provider measurements.
+- Do not put secrets or unnecessary user content in logs.
+- Connect progress events for the new stages to the existing mobile request status; describe the work being done instead of technical tool names.
+- First run it in an evaluation environment where publication is off. Compare the old and new flows with the same parent snapshots and requests; then roll it out in a controlled way.
+- Use separate feature flags for the Context7 adapter, Ponytail and Spec Kit. Pin the selected flags and instruction versions at the start of the request; do not change them during repair. Turning a tool off must not loosen mandatory verification or the native import policy. A rollback selects the previously verified flow for new requests.
 
-## Teslim aşamaları
+## Delivery stages
 
-### A. Mevcut runtime üzerinde worker entegrasyonu
+### A. Worker integration on the current runtime
 
-Dokümantasyon adaptörü ve yerel fallback, Ponytail bağlamı, Spec Kit plan aktarımı,
-doğrulama raporları ve feature flag'ler tamamlanır. Mevcut React/React Native
-politikasıyla basit görsel değişiklik ve yeni paket gerektirmeyen çok ekranlı
-özellik değerlendirilir. Native uyumluluk manifestinin doğrulayıcısı olumlu ve
-olumsuz fixture'larla sınanır; bu aşama yeni native import açmaz.
+The documentation adapter and local fallback, the Ponytail context, handing over the Spec Kit plan, verification reports and feature flags are completed. With the current React and React Native policy, simple visual changes and multi-screen features that need no new package are evaluated. The validator for the native compatibility manifest is tested with positive and negative fixtures; this stage opens no new native imports.
 
-Aşağıdaki ortak kabul kriterleri sağlandığında bu teslim tamamlanır. Kamera
-binary'sinin hazırlanması bu teslimin önkoşulu değildir.
+This delivery is complete when the common acceptance criteria below are met. Preparing a camera binary is not a prerequisite of this delivery.
 
-### B. Kamera destekli runtime üzerinde native doğrulama
+### B. Native verification on a camera-enabled runtime
 
-Mobil altyapı işi kamera paketini, platform izinlerini, shell binary'sini ve bu
-build'e bağlı uyumluluk manifestini sağlar. Bu bağımlılıklar doğrulandıktan sonra
-manifest kapsamındaki import'lar açılır; kamera davranışı izole testler ve gerçek
-cihaz kontrolleriyle doğrulanır. Bu teslim tamamlanmadan kamera desteği açılmaz.
+The mobile infrastructure work provides the camera package, the platform permissions, the shell binary and the compatibility manifest bound to that build. Once these dependencies are verified, the imports covered by the manifest are opened, and camera behavior is verified with isolated tests and real-device checks. Camera support is not opened before this delivery is complete.
 
-## Kabul kriterleri
+## Acceptance criteria
 
-### Ortak kriterler — A teslimi
+### Common criteria (delivery A)
 
-- Gerçek worker oturumunda adaptör üzerinden Context7 çağrıları yapılabilir;
-  ham upstream araçları ve diğer izinsiz araçlar agent tarafından kullanılamaz.
-- Kullanıcı kodu, kişisel veri, secret ve keyfi URL içeren adaptör girdilerinin
-  dış isteğe dönüşmediği negatif testlerle doğrulanır. Doküman yanıtındaki
-  talimatlar araç yetkilerini genişletemez.
-- Ponytail içeriğinin her kodlama/onarım oturumuna doğru sürümle yüklendiği sınanır.
-- Spec Kit'in gerçek bileşenlerinden üretilen plan/görevler sonraki kodlama
-  aşamasında kullanılır; eşzamanlı isteklerde veri karışmaz.
-- Tam sürüm dokümanı bulunamadığında veya Context7 erişilemediğinde belirlenmiş
-  fallback/hata davranışı gerçek worker oturumunda çalışır; sürüm uyumu varsayılmaz.
-  Yanlış sürüm veya kaynak hash'ine sahip cache kaydı kullanılmaz.
-- Eksik veya uyumsuz manifest native import açmaz. Paket lockfile'da bulunduğu
-  halde hedef binary manifestinde yoksa istek native özellik üretemez.
-- Yanlış API, deprecated kullanım, desteklenmeyen import ve uyumsuz runtime
-  örneklerinin ilgili kontroller tarafından reddedildiği negatif testlerle gösterilir.
-- Kabul kriterlerinin doğrulama eşleştirmesi ve test raporları saklanır. Başarısız
-  veya çalışmamış zorunlu kontrol yayını engeller; üretilen testler güvenilir
-  regresyon testlerini değiştiremez.
-- Onarım sınırı dolan kod yayınlanmaz. Doküman veya plan aşamasındaki hata da
-  kontrolsüz biçimde yayın akışına düşmez.
-- Basit görsel değişiklik ve mevcut paketlerle çok ekranlı özellik değerlendirme
-  setinde tamamlanma başarısı, mevcut davranışın korunması, süre ve maliyet
-  karşılaştırması kaydedilir. Sayısal eşikler başlangıç ölçümünden sonra, kontrollü
-  devreye almadan önce belirlenir.
-- Her araç ayrı açılıp kapatılabilir; geri dönüşte doğrulama ve import sınırlarının
-  korunduğu, devam eden isteğin seçilmiş yapılandırmasının değişmediği sınanır.
+- In a real worker session, Context7 calls can be made through the adapter; the raw upstream tools and other unpermitted tools cannot be used by the agent.
+- Negative tests verify that adapter inputs containing user code, personal data, secrets and arbitrary URLs do not turn into outbound requests. Instructions in a documentation response cannot widen tool permissions.
+- It is tested that the Ponytail content is loaded with the right version into every coding and repair session.
+- Plans and tasks produced from the real Spec Kit components are used in the following coding stage; no data gets mixed up between concurrent requests.
+- When documentation for the exact version is not found, or Context7 is unreachable, the defined fallback or error behavior works in a real worker session; version compatibility is not assumed. A cache entry with the wrong version or source hash is not used.
+- A missing or incompatible manifest does not open native imports. If a package is in the lockfile but not in the target binary's manifest, a request cannot produce a native feature.
+- Negative tests show that examples of wrong API use, deprecated use, unsupported imports and incompatible runtimes are rejected by the relevant checks.
+- The verification mapping of acceptance criteria and test reports are stored. A failed or unrun mandatory check blocks publication; generated tests cannot replace the trusted regression tests.
+- Code that reaches the repair limit is not published. An error in the documentation or planning stage also does not fall into the publication flow uncontrolled.
+- On the evaluation set of simple visual changes and multi-screen features with existing packages, completion success, preservation of existing behavior, duration and cost are recorded and compared. Numeric thresholds are decided after the initial measurement and before controlled rollout.
+- Each tool can be turned on and off separately; it is tested that after a rollback the validation and import limits are preserved and the selected configuration of an in-flight request does not change.
 
-### Native kriterler — B teslimi
+### Native criteria (delivery B)
 
-- Gerçek kamera destekli build'in manifesti parent snapshot, lockfile ve platformla
-  eşleşir; agent bağlamı, validator ve runner aynı uyumluluk bilgisini kullanır.
-- Kamera destekli test shell'inde izin verme, reddetme, tekrar isteyememe ve ekrandan
-  çıkış senaryoları doğrulanır; gerçek cihaz kontrolleri ayrıca raporlanır.
-- Kamera özelliği değerlendirme setine eklenir; davranışın korunması, tamamlanma
-  başarısı, süre ve maliyet ölçülür. Ortak yayın engelleri bu akışta da uygulanır.
+- The manifest of the real camera-enabled build matches the parent snapshot, the lockfile and the platform; the agent context, the validator and the runner use the same compatibility information.
+- In the camera-enabled test shell, the scenarios of granting a permission, denying it, being unable to ask again and leaving the screen are verified; real-device checks are reported separately.
+- The camera feature is added to the evaluation set; preservation of behavior, completion success, duration and cost are measured. The common publication blockers apply in this flow as well.
 
-## Kapsam ve bağımlılıklar
+## Scope and dependencies
 
-Bu plan worker araçları ve üretim süreci içindir. Navigasyon kütüphanesinin
-kurulumu, native paketlerin seçimi, gerekli native izinler ve yeni shell binary'si
-ayrı mobil altyapı işidir. Kamera gibi uçtan uca kabul senaryoları bu işe bağlıdır.
+This plan covers the worker tools and the generation process. Installing the navigation library, choosing native packages, the required native permissions and a new shell binary are separate mobile infrastructure work. End-to-end acceptance scenarios such as the camera depend on that work.
 
-Context7 veya Spec Kit, cihazda olmayan native kodu OTA ile ekleyemez.
-Code review'dan çıkacak mevcut doğruluk/güvenlik bulguları ayrıca önceliklendirilir;
-bu araçların eklenmesi o bulguların giderildiği anlamına gelmez.
+Context7 or Spec Kit cannot add native code that is not on the device over the air. Existing correctness and security findings that come out of code review are prioritized separately; adding these tools does not mean those findings are resolved.
 
-## Referanslar
+## References
 
 - Context7: https://github.com/upstash/context7
 - Ponytail: https://github.com/DietrichGebert/ponytail
 - Spec Kit: https://github.com/github/spec-kit
-- Yerel referans: Revpact `tools/agent-tooling/README.md` ve `.agents/skills/ponytail/`.
+- Local reference: Revpact `tools/agent-tooling/README.md` and `.agents/skills/ponytail/`.
 
-Referans adresleri sürüm sabitlemesi değildir; uygulanacak sürümler 1. adımda
-seçilip kaydedilecektir.
+The reference addresses are not version pins; the versions to apply will be chosen and recorded in step 1.

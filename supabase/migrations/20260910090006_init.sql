@@ -53,6 +53,6 @@ create table jobs (
 
 create index jobs_claim_idx on jobs (available_at) where status = 'queued';
 
--- Kullanıcı başına tek eşzamanlı iş, DB seviyesinde zorlanır.
+-- At most one running job per user, enforced at the database level.
 create unique index jobs_one_running_per_user
   on jobs (user_id) where status = 'running';

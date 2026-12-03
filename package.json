@@ -28,5 +28,21 @@
     "turbo": "^2.3.0",
     "typescript": "^5.7.0"
   },
-  "description": "Build and evolve mobile apps through natural language, with an Expo shell, scoped AI agents, immutable snapshots, and OTA updates."
+  "description": "Build and evolve mobile apps through natural language, with an Expo shell, scoped AI agents, immutable snapshots, and OTA updates.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tsdmrfth/morph.git"
+  },
+  "keywords": [
+    "react-native",
+    "expo",
+    "typescript",
+    "ai-agents",
+    "claude",
+    "claude-agent-sdk",
+    "eas-update",
+    "supabase",
+    "monorepo"
+  ]
 }
