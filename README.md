@@ -174,6 +174,7 @@ The operator CLI workspace is a placeholder. Current operator commands run throu
 | Doc | Topic |
 | --- | --- |
 | [docs/AGENT-ORCHESTRATION-PLAN.md](docs/AGENT-ORCHESTRATION-PLAN.md) | Agent orchestration decisions, status and progress log |
+| [apps/agent-worker/eval/README.md](apps/agent-worker/eval/README.md) | Local evaluation harness for the agent flow (baseline, arms, thresholds) |
 | [docs/AGENT-TOOLING-PLAN.md](docs/AGENT-TOOLING-PLAN.md) | Planned documentation, planning and skill tooling for the agent |
 
 ## Contributing
