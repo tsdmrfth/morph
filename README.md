@@ -21,13 +21,13 @@ The React Native shell provides authentication, a request composer, live progres
 5. The worker publishes a compatible EAS update, which the device can download and apply.
 
 ```mermaid
+%%{init: {"themeVariables": {"fontSize": "22px"}, "flowchart": {"nodeSpacing": 40, "rankSpacing": 40, "padding": 16}}}%%
 flowchart LR
-    U[Mobile shell] -->|POST /requests| API[Backend API]
-    API --> Q[(Postgres job queue)]
-    Q --> A[Agent worker<br/>Claude Agent SDK]
-    A -->|child snapshot| V[Validation + self-repair]
-    V --> B[Build worker<br/>isolated Docker runner]
-    B -->|publish| E[EAS Update]
+    U["Mobile<br/>shell"] --> API["Backend<br/>API"]
+    API --> Q[("Job<br/>queue")]
+    Q --> A["Agent<br/>worker"]
+    A --> B["Build<br/>worker"]
+    B --> E["EAS<br/>Update"]
     E -->|OTA| U
     A -. live events .-> U
 ```
