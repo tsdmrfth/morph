@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "scripts": {
     "start": "node src/index.ts poll",
     "worker": "node src/index.ts",
@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@morph/db": "workspace:*",
+    "@morph/validation": "workspace:*",
     "@supabase/supabase-js": "^2.46.0"
   },
   "devDependencies": {

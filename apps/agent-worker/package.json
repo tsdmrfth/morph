@@ -3,12 +3,13 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "scripts": {
     "test": "node --test test/*.test.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
-    "test:queue": "node --test test/queue.integration.ts"
+    "test:queue": "node --test test/queue.integration.ts",
+    "eval": "node src/eval/cli.ts"
   },
   "devDependencies": {
     "@morph/config-eslint": "workspace:*",

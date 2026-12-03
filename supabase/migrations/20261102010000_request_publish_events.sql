@@ -25,10 +25,19 @@ revoke all on public.request_events from public,anon,authenticated;
 grant select on public.request_events to authenticated;
 grant select,insert on public.request_events to service_role;
 grant usage,select on sequence public.request_events_id_seq to service_role;
-create function public.append_request_event(p_request_id uuid,p_code text) returns void
+-- Progress events are fenced: a worker that passes its job id and worker id can only write while it still holds
+-- the running job, so a taken-over (zombie) worker gets job_not_running and stops. The trigger passes neither.
+create function public.append_request_event(p_request_id uuid,p_code text,
+ p_job_id uuid default null,p_worker_id text default null) returns void
 language plpgsql set search_path='' as $$
 declare r public.agent_requests;
 begin
+ if p_job_id is not null then
+  -- Same lock order as the other fenced writers: pipeline lock, then job, then request.
+  perform pg_advisory_xact_lock(711003);
+  perform 1 from public.jobs where id=p_job_id and status='running' and locked_by=p_worker_id for update;
+  if not found then raise exception 'job_not_running'; end if;
+ end if;
  select * into strict r from public.agent_requests where id=p_request_id for update;
  if (select count(*) from public.request_events where request_id=r.id) >= 1000 then return; end if;
  insert into public.request_events(request_id,user_id,code) values(r.id,r.user_id,p_code);
@@ -37,6 +46,13 @@ create function public.request_status_event() returns trigger
 language plpgsql set search_path='' as $$
 begin
  if tg_op='INSERT' or new.status is distinct from old.status then
+  -- A lost lease puts a running request back to queued and a worker claims it again. That is recovery, not
+  -- news for the user: skip request_queued on running -> queued, and request_running when the last status
+  -- event already says running.
+  if tg_op='UPDATE' and new.status='queued' and old.status='running' then return new; end if;
+  if tg_op='UPDATE' and new.status='running' and (select e.code from public.request_events e
+   where e.request_id=new.id and e.code like 'request\_%' order by e.id desc limit 1)='request_running'
+   then return new; end if;
   perform public.append_request_event(new.id,'request_'||new.status);
  end if;
  return new;
@@ -153,8 +169,8 @@ begin
 end $$;
 create trigger build_request_status after update on public.builds
  for each row execute function public.build_request_status();
-revoke all on function public.append_request_event(uuid,text),public.request_status_event(),
+revoke all on function public.append_request_event(uuid,text,uuid,text),public.request_status_event(),
  public.build_request_status(),public.enqueue_agent_request(uuid,uuid,text,text,text,boolean)
  from public,anon,authenticated;
-grant execute on function public.append_request_event(uuid,text),
+grant execute on function public.append_request_event(uuid,text,uuid,text),
  public.enqueue_agent_request(uuid,uuid,text,text,text,boolean) to service_role;

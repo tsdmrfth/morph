@@ -1,6 +1,7 @@
 export type SnapshotStatus = "valid" | "invalid";
 
 export type BuildStatus = "queued" | "running" | "succeeded" | "failed";
+
 export type PublicationState = "none" | "publishing" | "published" | "reconcile_required";
 
 export interface PublishedUpdate {

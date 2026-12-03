@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "files": [
+    "NOTES.md",
+    "examples/counter.tsx",
+    "examples/checklist.tsx",
+    "examples/toggle-settings.tsx",
+    "examples/camera-scanner.tsx",
+    "examples/photo-picker.tsx",
+    "examples/secure-notes.tsx",
+    "examples/file-share.tsx",
+    "examples/location.tsx",
+    "examples/reminder.tsx",
+    "examples/background-task.tsx",
+    "examples/navigation.tsx"
+  ]
+}

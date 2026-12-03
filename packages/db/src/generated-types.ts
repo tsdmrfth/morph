@@ -39,10 +39,49 @@ export type Database = {
   }
   public: {
     Tables: {
+      agent_request_stages: {
+        Row: {
+          config_hash: string | null
+          request_id: string
+          resume_count: number
+          run_stages: Json
+          stage_state: Json | null
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          config_hash?: string | null
+          request_id: string
+          resume_count?: number
+          run_stages: Json
+          stage_state?: Json | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          config_hash?: string | null
+          request_id?: string
+          resume_count?: number
+          run_stages?: Json
+          stage_state?: Json | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "agent_request_stages_request_id_fkey"
+            columns: ["request_id"]
+            isOneToOne: true
+            referencedRelation: "agent_requests"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       agent_requests: {
         Row: {
           base_build_id: string
           base_snapshot_id: string
+          clarify_requested: boolean
           created_at: string
           error_code: string | null
           expected_group_id: string
@@ -58,6 +97,7 @@ export type Database = {
         Insert: {
           base_build_id: string
           base_snapshot_id: string
+          clarify_requested?: boolean
           created_at?: string
           error_code?: string | null
           expected_group_id: string
@@ -73,6 +113,7 @@ export type Database = {
         Update: {
           base_build_id?: string
           base_snapshot_id?: string
+          clarify_requested?: boolean
           created_at?: string
           error_code?: string | null
           expected_group_id?: string
@@ -124,6 +165,7 @@ export type Database = {
           id: string
           parent_snapshot_id: string | null
           request_summary: string | null
+          runtime_manifest_hash: string | null
           runtime_version: string
           snapshot_manifest_hash: string | null
           source_manifest_hash: string
@@ -137,6 +179,7 @@ export type Database = {
           id?: string
           parent_snapshot_id?: string | null
           request_summary?: string | null
+          runtime_manifest_hash?: string | null
           runtime_version: string
           snapshot_manifest_hash?: string | null
           source_manifest_hash: string
@@ -150,6 +193,7 @@ export type Database = {
           id?: string
           parent_snapshot_id?: string | null
           request_summary?: string | null
+          runtime_manifest_hash?: string | null
           runtime_version?: string
           snapshot_manifest_hash?: string | null
           source_manifest_hash?: string
@@ -298,6 +342,44 @@ export type Database = {
         }
         Relationships: []
       }
+      request_clarifications: {
+        Row: {
+          answer: string | null
+          answered_at: string | null
+          awaiting_until: string
+          created_at: string
+          reasons: string[]
+          request_id: string
+          user_id: string
+        }
+        Insert: {
+          answer?: string | null
+          answered_at?: string | null
+          awaiting_until: string
+          created_at?: string
+          reasons: string[]
+          request_id: string
+          user_id: string
+        }
+        Update: {
+          answer?: string | null
+          answered_at?: string | null
+          awaiting_until?: string
+          created_at?: string
+          reasons?: string[]
+          request_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "request_clarifications_request_id_fkey"
+            columns: ["request_id"]
+            isOneToOne: true
+            referencedRelation: "agent_requests"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       request_events: {
         Row: {
           code: string
@@ -353,8 +435,37 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      answer_agent_request: {
+        Args: { p_answer: string; p_request_id: string; p_user_id: string }
+        Returns: undefined
+      }
+      cancel_agent_request: {
+        Args: { p_request_id: string; p_user_id?: string }
+        Returns: undefined
+      }
+      expire_clarifications: { Args: never; Returns: number }
+      expire_clarifications_locked: { Args: never; Returns: number }
+      park_agent_request: {
+        Args: {
+          p_job_id: string
+          p_reasons: string[]
+          p_ttl_seconds?: number
+          p_worker_id: string
+        }
+        Returns: undefined
+      }
+      save_agent_stage: {
+        Args: {
+          p_config_hash: string
+          p_job_id: string
+          p_run_stages: Json
+          p_state: Json
+          p_worker_id: string
+        }
+        Returns: undefined
+      }
       append_request_event: {
-        Args: { p_code: string; p_request_id: string }
+        Args: { p_code: string; p_job_id?: string; p_request_id: string; p_worker_id?: string }
         Returns: undefined
       }
       begin_build_publication: {
@@ -407,6 +518,7 @@ export type Database = {
       }
       enqueue_agent_request: {
         Args: {
+          p_clarify?: boolean
           p_group_id: string
           p_platform: string
           p_publish?: boolean
@@ -447,6 +559,18 @@ export type Database = {
       }
       reconcile_build_publication: {
         Args: { p_build_id: string; p_result: Json }
+        Returns: undefined
+      }
+      abandon_build_publication: {
+        Args: { p_build_id: string }
+        Returns: undefined
+      }
+      expire_stale_jobs: {
+        Args: { p_lease_seconds?: number }
+        Returns: number
+      }
+      heartbeat_job: {
+        Args: { p_job_id: string; p_worker_id: string }
         Returns: undefined
       }
     }

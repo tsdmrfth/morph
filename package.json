@@ -8,7 +8,11 @@
   "scripts": {
     "build": "turbo run build",
     "dev": "turbo run dev",
-    "lint": "turbo run lint",
+    "lint": "turbo run lint && eslint scripts eslint.config.mjs",
+    "lint:fix": "pnpm -r --if-present run lint --fix && eslint scripts eslint.config.mjs --fix",
+    "format": "pnpm format:write && pnpm lint:fix && pnpm format:write",
+    "format:write": "prettier --write \"{apps,core,packages,scripts}/**/*.{ts,tsx,js,mjs,cjs}\" eslint.config.mjs",
+    "format:check": "prettier --check \"{apps,core,packages,scripts}/**/*.{ts,tsx,js,mjs,cjs}\" eslint.config.mjs",
     "typecheck": "turbo run typecheck",
     "shell:start": "pnpm --filter @morph/shell start",
     "shell:export": "pnpm --filter @morph/shell export",
@@ -18,7 +22,27 @@
     "agent-backend": "node scripts/run-agent-backend.mjs"
   },
   "devDependencies": {
+    "@morph/config-eslint": "workspace:*",
+    "eslint": "^9.15.0",
+    "prettier": "3.9.10",
     "turbo": "^2.3.0",
     "typescript": "^5.7.0"
-  }
+  },
+  "description": "Build and evolve mobile apps through natural language, with an Expo shell, scoped AI agents, immutable snapshots, and OTA updates.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tsdmrfth/morph.git"
+  },
+  "keywords": [
+    "react-native",
+    "expo",
+    "typescript",
+    "ai-agents",
+    "claude",
+    "claude-agent-sdk",
+    "eas-update",
+    "supabase",
+    "monorepo"
+  ]
 }

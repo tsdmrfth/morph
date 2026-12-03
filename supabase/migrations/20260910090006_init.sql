@@ -1,4 +1,4 @@
--- Faz 1 şeması: morph-uygulama-plani.md §4
+-- Initial application schema.
 
 create table user_apps (
   user_id uuid primary key references auth.users (id) on delete cascade,
@@ -14,6 +14,8 @@ create table app_snapshots (
   runtime_version text not null,
   source_manifest_hash text not null,
   dependency_lock_hash text not null,
+  -- sha256 of the runtime manifest derived from the shell commit; null for a legacy snapshot.
+  runtime_manifest_hash text check (runtime_manifest_hash ~ '^[a-f0-9]{64}$'),
   status text not null check (status in ('valid', 'invalid')),
   request_summary text,
   created_at timestamptz not null default now()
@@ -53,6 +55,6 @@ create table jobs (
 
 create index jobs_claim_idx on jobs (available_at) where status = 'queued';
 
--- Kullanıcı başına tek eşzamanlı iş, DB seviyesinde zorlanır.
+-- At most one running job per user, enforced at the database level.
 create unique index jobs_one_running_per_user
   on jobs (user_id) where status = 'running';

@@ -1,4 +1,5 @@
 type LogLevel = "debug" | "info" | "warn" | "error";
+
 type LogFields = Record<string, unknown>;
 
 export interface Logger {
@@ -24,7 +25,7 @@ export function createLogger(service: string): Logger {
         message,
         time: new Date().toISOString(),
         ...fields,
-      })
+      }),
     );
   };
 

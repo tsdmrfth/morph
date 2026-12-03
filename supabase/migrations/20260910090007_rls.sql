@@ -1,9 +1,9 @@
--- Kullanıcı izolasyonu (§1: "RLS ile kullanıcı izolasyonu bedava geliyor").
+-- User isolation through Row Level Security.
 --
--- Tüm yazımlar (snapshot/build/job oluşturma, durum güncelleme) backend-api ve
--- worker'lar tarafından service-role key ile yapılır, ki bu RLS'i tamamen bypass
--- eder. Bu yüzden authenticated rolüne sadece kendi satırlarını okuma izni
--- veriyoruz; client'tan doğrudan insert/update/delete için policy yok.
+-- All writes (creating snapshots/builds/jobs, status updates) are performed by the
+-- backend API and workers with the service-role key, which bypasses RLS entirely.
+-- The authenticated role therefore only gets permission to read its own rows;
+-- there is no policy for direct insert/update/delete from clients.
 
 alter table user_apps enable row level security;
 alter table app_snapshots enable row level security;
