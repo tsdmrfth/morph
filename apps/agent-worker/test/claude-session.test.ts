@@ -113,3 +113,57 @@ test("a non-success result after our own abort is a timeout, not an execution fa
 
   await assert.rejects(run(query), { kind: "timeout" });
 });
+
+test("aborting the lease signal ends a running session, and an already lost lease never starts one", async () => {
+  const controller = new AbortController();
+  const ws = await Workspace.create(files, contract);
+
+  try {
+    const pending = runClaude(ws, auth, "sonnet", "{}", undefined, {
+      query: fakeQuery([init], true),
+      timeoutMs: 5_000,
+      signal: controller.signal,
+    });
+
+    setTimeout(() => controller.abort(), 20);
+    await assert.rejects(pending, (error: Error) => error instanceof AgentEditError);
+
+    // The stream ends without a result; the lost lease still makes it a typed error, not a missing result.
+    await assert.rejects(
+      runClaude(ws, auth, "sonnet", "{}", undefined, {
+        query: fakeQuery([init]),
+        timeoutMs: 5_000,
+        signal: controller.signal,
+      }),
+      (error: Error) => error instanceof AgentEditError,
+    );
+  } finally {
+    await ws.dispose();
+  }
+});
+
+test("a session reports its cost as numbers, and bad numbers count as zero", async () => {
+  const seen: unknown[] = [];
+  const ws = await Workspace.create(files, contract);
+
+  try {
+    await runClaude(ws, auth, "sonnet", "{}", undefined, {
+      usage: (usage) => seen.push(usage),
+      query: fakeQuery([
+        init,
+        result({
+          total_cost_usd: 0.25,
+          duration_ms: 900,
+          num_turns: 4,
+          usage: { input_tokens: 120, output_tokens: -5 },
+        }),
+      ]),
+    });
+  } finally {
+    await ws.dispose();
+  }
+
+  assert.deepEqual(seen, [
+    { costUsd: 0.25, inputTokens: 120, outputTokens: 0, durationMs: 900, turns: 4 },
+  ]);
+});

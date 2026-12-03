@@ -14,6 +14,8 @@ create table app_snapshots (
   runtime_version text not null,
   source_manifest_hash text not null,
   dependency_lock_hash text not null,
+  -- sha256 of the runtime manifest derived from the shell commit; null for a legacy snapshot.
+  runtime_manifest_hash text check (runtime_manifest_hash ~ '^[a-f0-9]{64}$'),
   status text not null check (status in ('valid', 'invalid')),
   request_summary text,
   created_at timestamptz not null default now()

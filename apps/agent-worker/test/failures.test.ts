@@ -90,3 +90,9 @@ test("AgentEditError keeps its message and cause", () => {
   assert.equal(error.cause, cause);
   assert.ok(error instanceof Error);
 });
+
+test("plan problems are their own failure class", async () => {
+  const { PlanUncertainError, PlanValidationError } = await import("../src/plan.ts");
+  assert.equal(failureKindOf(new PlanValidationError("schema")), "plan");
+  assert.equal(failureKindOf(new PlanUncertainError()), "plan");
+});

@@ -1,7 +1,12 @@
 import { createHash, randomUUID } from "node:crypto";
 import { chmod, mkdir, open, readFile, readdir, lstat, rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
-import { sourcePath, type Source } from "@morph/validation";
+import {
+  manifestMatchesParent,
+  sourcePath,
+  type RuntimeManifest,
+  type Source,
+} from "@morph/validation";
 
 export const hash = (bytes: string | Uint8Array) =>
   createHash("sha256").update(bytes).digest("hex");
@@ -15,6 +20,13 @@ export interface ParentSnapshot {
   sourceManifestHash: string;
   files: Source[];
   lock: Buffer;
+  /** The hash recorded on the parent snapshot. Null or absent for a legacy parent. */
+  runtimeManifestHash?: string | null;
+  /**
+   * Derived from the shell commit, never read from the workspace. It must be present exactly when the hash is;
+   * a parent without one is a legacy parent and gets the legacy import policy.
+   */
+  runtimeManifest?: RuntimeManifest | null;
 }
 
 export interface SnapshotManifest {
@@ -25,6 +37,8 @@ export interface SnapshotManifest {
   baseShellCommit: string;
   runtimeVersion: string;
   dependencyLockHash: string;
+  /** Carried from the parent unchanged: a child never changes what the shell binary can run. */
+  runtimeManifestHash: string | null;
   sourceManifestHash: string;
   sourceFiles: { path: string; sha256: string }[];
   status: "valid";
@@ -36,7 +50,26 @@ export const inventory = (files: Source[]) =>
     .map((f) => ({ path: f.path, sha256: hash(f.bytes) }))
     .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 
+const HASH = /^[a-f0-9]{64}$/;
+
 export function verifyParent(parent: ParentSnapshot) {
+  const recorded = parent.runtimeManifestHash ?? null;
+
+  if (
+    recorded === null
+      ? parent.runtimeManifest
+      : !HASH.test(recorded) ||
+        !parent.runtimeManifest ||
+        !manifestMatchesParent(parent.runtimeManifest, {
+          baseShellCommit: parent.baseShellCommit,
+          runtimeVersion: parent.runtimeVersion,
+          dependencyLockHash: parent.dependencyLockHash,
+          runtimeManifestHash: recorded,
+        })
+  ) {
+    throw new Error("parent_manifest_mismatch");
+  }
+
   if (
     ![parent.snapshotId, parent.userId].every((value) =>
       /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(value),
@@ -70,6 +103,7 @@ export async function sealSnapshot(
     baseShellCommit: parent.baseShellCommit,
     runtimeVersion: parent.runtimeVersion,
     dependencyLockHash: parent.dependencyLockHash,
+    runtimeManifestHash: parent.runtimeManifestHash ?? null,
     sourceManifestHash: hash(JSON.stringify(sourceFiles)),
     sourceFiles,
     status: "valid",
@@ -169,6 +203,10 @@ export async function readSnapshot(root: string, expectedManifestHash: string) {
 
   const manifest = JSON.parse(manifestBytes.toString()) as SnapshotManifest;
   const lock = await regular("pnpm-lock.yaml");
+
+  if (manifest.runtimeManifestHash !== null && !HASH.test(String(manifest.runtimeManifestHash))) {
+    throw new Error("snapshot_integrity_failed");
+  }
 
   if (
     hash(lock) !== manifest.dependencyLockHash ||

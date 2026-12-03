@@ -4,6 +4,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { containerArgs, decodeExport, dockerEnv, writeExport } from "../src/runner.ts";
+import { decodeTestResults } from "../src/materialize.ts";
 import { sha256 } from "../src/common.ts";
 
 const PROJECT_ID = "11111111-2222-4333-8444-555555555555";
@@ -216,4 +217,68 @@ test("publisher receives reconstructed metadata and regular referenced bytes onl
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test("the tests mount is read-only and only /input, /snapshot and /tests exist", () => {
+  const args = containerArgs(
+    "morph-run-123",
+    "sha256:" + "a".repeat(64),
+    "morph-work-123",
+    "none",
+    {},
+    [
+      { source: "/tmp/src", target: "/snapshot" },
+      { source: "/tmp/tests", target: "/tests" },
+    ],
+    ["/runner/execute.mjs", "test", "ios"],
+  );
+
+  assert.ok(args.includes("type=bind,source=/tmp/tests,target=/tests,readonly"));
+  assert.equal(args[args.indexOf("--network") + 1], "none");
+});
+
+test("test results: only mounted files report, bad records and strangers are failures or dropped", () => {
+  const tests = [
+    { path: "tests/AC1-a.test.tsx", content: "x" },
+    { path: "tests/AC2-b.test.tsx", content: "y" },
+  ];
+
+  const raw = JSON.stringify({
+    files: [
+      { path: "tests/AC1-a.test.tsx", status: "passed", message: "" },
+      { path: "tests/AC9-z.test.tsx", status: "passed", message: "" },
+      { path: "tests/AC2-b.test.tsx", status: "skipped", message: "n" },
+    ],
+  });
+
+  assert.deepEqual(
+    decodeTestResults(raw, tests).map((item) => [item.path, item.status]),
+    [
+      ["tests/AC1-a.test.tsx", "passed"],
+      ["tests/AC2-b.test.tsx", "failed"],
+    ],
+  );
+
+  for (const garbage of ["not json", "{}", '{"error":"tests_not_run"}', '{"files":"x"}']) {
+    assert.ok(decodeTestResults(garbage, tests).every((item) => item.status === "failed"));
+  }
+
+  const long = JSON.stringify({
+    files: [{ path: tests[0]!.path, status: "failed", message: "m".repeat(900) }],
+  });
+
+  assert.equal(decodeTestResults(long, tests)[0]!.message.length, 400);
+});
+
+test("a seed volume is mounted read-only at /seed and only under its own name shape", () => {
+  const seed = `morph-seed-${"a".repeat(32)}`;
+  const args = containerArgs("morph-run-123", "image", "morph-work-123", "none", {}, [], [], seed);
+
+  assert.ok(args.includes(`type=volume,source=${seed},target=/seed,volume-driver=local,readonly`));
+  assert.equal(args[args.indexOf("--network") + 1], "none");
+
+  assert.throws(
+    () => containerArgs("morph-run-123", "image", "morph-work-123", "none", {}, [], [], "other"),
+    /invalid_runner_resource/,
+  );
 });

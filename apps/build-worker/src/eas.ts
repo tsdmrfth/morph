@@ -23,6 +23,9 @@ interface CliUpdate {
   isRollBackToEmbedded?: boolean;
 }
 
+/** Expected group for the first publish of a runtime that has no head on the channel yet. */
+export const BOOTSTRAP_GROUP = "00000000-0000-0000-0000-000000000000";
+
 export const messageFor = (buildId: string) => `morph-build:${uuid(buildId)}`;
 
 export function selectUpdate(value: unknown, build: BuildRow, branch: string): Update {
@@ -100,7 +103,12 @@ export function selectChannel(value: unknown, platform: string, runtime: string)
     .flat()
     .find((update) => update.platform === platform && update.runtime.version === runtime);
 
-  assert(compatible && !compatible.isRollBackToEmbedded, "compatible_group_missing");
+  // No head for this platform+runtime: only an explicit BOOTSTRAP_GROUP build may publish.
+  if (!compatible) {
+    return { branch: branch.name, group: BOOTSTRAP_GROUP };
+  }
+
+  assert(!compatible.isRollBackToEmbedded, "compatible_group_missing");
 
   return { branch: branch.name, group: uuid(compatible.group) };
 }

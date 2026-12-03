@@ -10,6 +10,7 @@ export function AuthPanel({ dark = false }: { dark?: boolean }) {
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [focused, setFocused] = useState<"email" | "password" | null>(null);
 
   async function signIn() {
     if (!auth.client || busy || !email.trim() || !password) {
@@ -142,10 +143,11 @@ export function AuthPanel({ dark = false }: { dark?: boolean }) {
 
   return (
     <View testID="auth-form">
+      <Text style={[styles.label, dark && styles.darkLabel]}>Email</Text>
       <TextInput
         testID="auth-email"
         accessibilityLabel="Email"
-        placeholder="Email"
+        placeholder="you@example.com"
         autoCapitalize="none"
         autoCorrect={false}
         keyboardType="email-address"
@@ -154,13 +156,16 @@ export function AuthPanel({ dark = false }: { dark?: boolean }) {
         editable={!busy}
         value={email}
         onChangeText={setEmail}
-        placeholderTextColor={dark ? "#abb2bf" : "#826c88"}
-        style={[styles.input, dark && styles.darkInput]}
+        onFocus={() => setFocused("email")}
+        onBlur={() => setFocused(null)}
+        placeholderTextColor={dark ? "#abb2bf" : "#9a8a9e"}
+        style={[styles.input, dark && styles.darkInput, focused === "email" && styles.focusedInput]}
       />
+      <Text style={[styles.label, styles.passwordLabel, dark && styles.darkLabel]}>Password</Text>
       <TextInput
         testID="auth-password"
         accessibilityLabel="Password"
-        placeholder="Password"
+        placeholder="Your password"
         secureTextEntry
         autoCapitalize="none"
         autoCorrect={false}
@@ -169,39 +174,74 @@ export function AuthPanel({ dark = false }: { dark?: boolean }) {
         editable={!busy}
         value={password}
         onChangeText={setPassword}
-        placeholderTextColor={dark ? "#abb2bf" : "#826c88"}
-        style={[styles.input, dark && styles.darkInput]}
+        onFocus={() => setFocused("password")}
+        onBlur={() => setFocused(null)}
+        onSubmitEditing={() => {
+          void signIn();
+        }}
+        returnKeyType="go"
+        placeholderTextColor={dark ? "#abb2bf" : "#9a8a9e"}
+        style={[
+          styles.input,
+          dark && styles.darkInput,
+          focused === "password" && styles.focusedInput,
+        ]}
       />
+      {message ? (
+        <Text accessibilityLiveRegion="polite" style={styles.error}>
+          {message}
+        </Text>
+      ) : null}
       <Pressable
         testID="auth-signin"
         accessibilityRole="button"
         accessibilityState={{ disabled }}
         disabled={disabled}
-        style={[panelStyles.button, disabled && panelStyles.disabled]}
         onPress={() => {
           void signIn();
         }}
+        style={({ pressed }) => [
+          styles.primary,
+          dark && styles.darkPrimary,
+          disabled && panelStyles.disabled,
+          pressed && styles.pressed,
+        ]}
       >
-        <Text style={panelStyles.buttonText}>{busy ? "Signing in…" : "Sign in"}</Text>
-      </Pressable>
-      <Text style={panelStyles.detail}>Sign in with your test account.</Text>
-      {message ? (
-        <Text accessibilityLiveRegion="polite" style={panelStyles.notice}>
-          {message}
+        <Text style={[styles.primaryText, dark && styles.darkPrimaryText]}>
+          {busy ? "Signing in…" : "Sign in"}
         </Text>
-      ) : null}
+      </Pressable>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  darkInput: { backgroundColor: "#353b46", color: "#faf7f2" },
+  label: { color: "#301c32", fontSize: 14, fontWeight: "600", marginBottom: 8, marginLeft: 6 },
+  darkLabel: { color: "#d7dce5" },
+  passwordLabel: { marginTop: 18 },
   input: {
-    backgroundColor: "#eee8ee",
-    padding: 16,
-    borderRadius: 14,
-    marginTop: 12,
+    height: 56,
+    paddingHorizontal: 22,
+    borderRadius: 28,
+    borderWidth: 1.5,
+    borderColor: "#e4dce6",
+    backgroundColor: "#ffffff",
     color: "#301c32",
     fontSize: 16,
   },
+  darkInput: { backgroundColor: "#353b46", borderColor: "#353b46", color: "#faf7f2" },
+  focusedInput: { borderColor: "#f5a65b" },
+  error: { color: "#a4312f", fontSize: 14, lineHeight: 20, marginTop: 14, marginLeft: 6 },
+  primary: {
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: "#282c34",
+    alignItems: "center",
+    justifyContent: "center",
+    marginTop: 28,
+  },
+  darkPrimary: { backgroundColor: "#f5a65b" },
+  primaryText: { color: "#faf7f2", fontSize: 16, fontWeight: "600" },
+  darkPrimaryText: { color: "#282c34" },
+  pressed: { opacity: 0.85 },
 });

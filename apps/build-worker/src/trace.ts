@@ -54,6 +54,15 @@ const knownErrors = new Set([
   "agent_pipeline_failed",
   "agent_completion_uncertain",
   "agent_repair_exhausted",
+  "agent_plan_invalid",
+  "agent_plan_uncertain",
+  "agent_plan_unavailable",
+  "agent_plan_needs_dependency",
+  "agent_tests_invalid",
+  "agent_test_writer_requires_plan",
+  "agent_test_writer_unavailable",
+  "agent_criteria_unmet",
+  "agent_lease_lost",
   "agent_budget_exhausted",
   "agent_result_missing",
   "unexpected_agent_tool",
@@ -136,6 +145,10 @@ export function safeErrorChain(error: unknown): string[] {
     seen.add(error);
     const message = error instanceof Error ? error.message : "";
 
+    if (process.env.MORPH_DEBUG_ERRORS) {
+      console.error("DEBUG_ERR", error);
+    }
+
     const controlled =
       knownErrors.has(message) ||
       /^command_failed:(docker|git|pnpm|node):-?\d+$/.test(message) ||
@@ -172,6 +185,8 @@ const numbers = new Set([
   "inputTokens",
   "outputTokens",
   "turns",
+  "sessions",
+  "sessionMs",
   "costUsd",
   "files",
   "bytes",
@@ -181,6 +196,15 @@ const numbers = new Set([
   "remainingMs",
   "retry",
   "waitMs",
+  "totalMs",
+  "criteria",
+  "tests",
+  "testIds",
+  "passed",
+  "failed",
+  "notRun",
+  "missing",
+  "unused",
 ]);
 
 const words = new Set([
@@ -195,6 +219,10 @@ const words = new Set([
   "command",
   "signal",
   "failure",
+  "profile",
+  "promptVersion",
+  "reason",
+  "detail",
 ]);
 
 function metadata(fields: Fields): Fields {
@@ -239,7 +267,11 @@ function metadata(fields: Fields): Fields {
       !value.split("/").some((part) => part === ".." || part.startsWith("."))
     ) {
       result[key] = value;
-    } else if (key === "sha256" && typeof value === "string" && /^[a-f0-9]{64}$/.test(value)) {
+    } else if (
+      ["sha256", "configHash", "promptHash"].includes(key) &&
+      typeof value === "string" &&
+      /^[a-f0-9]{64}$/.test(value)
+    ) {
       result[key] = value;
     } else if (key === "errors" && Array.isArray(value)) {
       result[key] = value
@@ -254,7 +286,7 @@ function metadata(fields: Fields): Fields {
         .filter(
           (code) =>
             typeof code === "string" &&
-            /^(TS\d{3,6}|ERR_PNPM_[A-Z_]+|docker_unavailable|disk_full|permission_denied)$/.test(
+            /^(TS\d{3,6}|@typescript-eslint\/[a-z-]{1,40}|ERR_PNPM_[A-Z_]+|docker_unavailable|disk_full|permission_denied)$/.test(
               code,
             ),
         )
@@ -321,6 +353,11 @@ export function withTrace<T>(
   sink?: WorkLogSink,
 ): T {
   return context.run({ ...context.getStore(), ...fields, ...(sink ? { sink } : {}) }, action);
+}
+
+/** The request the current work belongs to, for local-only artifacts that must be filed per request. */
+export function currentRequestId(): string | undefined {
+  return context.getStore()?.requestId;
 }
 
 export function trace(event: string, fields: Fields = {}) {

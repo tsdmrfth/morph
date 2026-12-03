@@ -2,7 +2,7 @@ import { rm } from "node:fs/promises";
 import { setTimeout } from "node:timers/promises";
 import type { Tables } from "@morph/db";
 import { assert, buildEnv, json, result, startHeartbeat, type Client } from "./common.ts";
-import { channel, eas, messageFor, publish, selectUpdate } from "./eas.ts";
+import { BOOTSTRAP_GROUP, channel, eas, messageFor, publish, selectUpdate } from "./eas.ts";
 import { loadSnapshot } from "./snapshots.ts";
 import { materializeShell, prepareExport, preparePublisher, type BuildRow } from "./materialize.ts";
 import { trace, traceSpan, withTrace } from "./trace.ts";
@@ -72,7 +72,15 @@ async function processBuildInner(
     trace("build_progress", { code });
 
     if (requestId) {
-      result(await client.rpc("append_request_event", { p_request_id: requestId, p_code: code }));
+      result(
+        await client.rpc("append_request_event", {
+          p_request_id: requestId,
+          p_code: code,
+          p_job_id: job.id,
+          p_worker_id: workerId,
+        }),
+      );
+
       console.log(JSON.stringify({ event: "request_progress", requestId, code }));
     }
   };
@@ -102,11 +110,19 @@ async function processBuildInner(
     const cwd = `${root}/apps/shell`;
     const target = await channel(cwd, build);
     assert(target.group === build.expected_group_id, "eas_head_changed");
+    const bootstrap = target.group === BOOTSTRAP_GROUP;
+    assert(!bootstrap || (prepared && build.operation === "publish"), "bootstrap_requires_publish");
 
     // Historical dirty OTA is only the expected bootstrap head, never assigned a snapshot.
-    const known = result(
-      await client.from("builds").select("*").eq("eas_update_group_id", target.group).maybeSingle(),
-    );
+    const known = bootstrap
+      ? null
+      : result(
+          await client
+            .from("builds")
+            .select("*")
+            .eq("eas_update_group_id", target.group)
+            .maybeSingle(),
+        );
 
     const countResponse = await client
       .from("builds")
@@ -114,7 +130,7 @@ async function processBuildInner(
       .eq("publication_state", "published");
 
     result(countResponse);
-    assert(known || countResponse.count === 0, "unmapped_eas_head");
+    assert(bootstrap || known || countResponse.count === 0, "unmapped_eas_head");
 
     if (prepared && known) {
       const binarySource = known.source_build_id

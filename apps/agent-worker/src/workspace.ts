@@ -18,8 +18,11 @@ import {
   MAX_FILE_BYTES,
   MAX_SOURCE_BYTES,
   sourcePath,
+  type CapabilityPack,
   type Source,
 } from "@morph/validation";
+
+const PACK_ROOT = "shell-api/pack";
 
 function check(value: unknown, code: string): asserts value {
   if (!value) {
@@ -33,14 +36,23 @@ export class Workspace {
 
   private readonly contract: Buffer;
 
-  private constructor(root: string, contract: Buffer) {
+  /** Read-only reference files, served from memory only: nothing about them exists on disk to be changed. */
+  private readonly pack: ReadonlyMap<string, Buffer>;
+
+  private constructor(root: string, contract: Buffer, pack: ReadonlyMap<string, Buffer>) {
     this.root = root;
     this.contract = contract;
+    this.pack = pack;
   }
 
-  static async create(files: Source[], contract: Buffer) {
+  static async create(files: Source[], contract: Buffer, pack?: CapabilityPack) {
     const root = await realpath(await mkdtemp(join(tmpdir(), "morph-agent-")));
-    const workspace = new Workspace(root, Buffer.from(contract));
+
+    const reference = new Map(
+      (pack?.files ?? []).map((file) => [`${PACK_ROOT}/${file.path}`, Buffer.from(file.bytes)]),
+    );
+
+    const workspace = new Workspace(root, Buffer.from(contract), reference);
 
     try {
       for (const file of files) {
@@ -107,6 +119,20 @@ export class Workspace {
   }
 
   async listDir(path = "user-app") {
+    if (path === PACK_ROOT || path.startsWith(`${PACK_ROOT}/`)) {
+      const prefix = `${path}/`;
+
+      const names = new Set(
+        [...this.pack.keys()]
+          .filter((key) => key.startsWith(prefix))
+          .map((key) => key.slice(prefix.length).split("/")[0]!),
+      );
+
+      check(names.size > 0, "file_missing");
+
+      return [...names].sort();
+    }
+
     const target = await this.resolve(path);
     const names = (await readdir(target)).sort();
     check(names.length <= 1000, "file_count_limit");
@@ -121,6 +147,12 @@ export class Workspace {
   async readFile(path: string): Promise<string> {
     if (path === "shell-api/index.d.ts") {
       return this.contract.toString("utf8");
+    }
+
+    const reference = this.pack.get(path);
+
+    if (reference) {
+      return reference.toString("utf8");
     }
 
     const target = await this.resolve(path);

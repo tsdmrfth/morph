@@ -23,3 +23,7 @@ apps/shell/android/
 *.p12
 *.p8
 *.mobileprovision
+
+# Eval results are local measurements, not source.
+apps/agent-worker/eval/results/
+.morph/eval-snapshots/

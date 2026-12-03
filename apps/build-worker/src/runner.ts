@@ -1,5 +1,5 @@
-import { randomUUID } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
+import { lstat, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { assert, buildEnv, expoIdentityEnv, expoProjectId, run, sha256 } from "./common.ts";
 
@@ -64,9 +64,13 @@ export function containerArgs(
   env: Record<string, string>,
   mounts: { source: string; target: string }[],
   command: string[],
+  // A prepared dependency volume (see ensureSeed), mounted read-only at /seed.
+  seed?: string,
 ) {
   assert(
-    /^morph-run-[a-f0-9-]+$/.test(name) && /^morph-work-[a-f0-9-]+$/.test(volume),
+    /^morph-run-[a-f0-9-]+$/.test(name) &&
+      /^morph-(?:work|seed)-[a-f0-9-]+$/.test(volume) &&
+      (seed === undefined || /^morph-seed-[a-f0-9]{32}$/.test(seed)),
     "invalid_runner_resource",
   );
 
@@ -97,9 +101,13 @@ export function containerArgs(
     `type=volume,source=${volume},target=/work,volume-driver=local`,
   ];
 
+  if (seed) {
+    args.push("--mount", `type=volume,source=${seed},target=/seed,volume-driver=local,readonly`);
+  }
+
   for (const mount of mounts) {
     assert(
-      !mount.source.includes(",") && ["/input", "/snapshot"].includes(mount.target),
+      !mount.source.includes(",") && ["/input", "/snapshot", "/tests"].includes(mount.target),
       "invalid_runner_mount",
     );
 
@@ -145,16 +153,186 @@ export async function runContainer(
   mounts: { source: string; target: string }[],
   command: string[],
   timeoutMs = 15 * 60_000,
+  seed?: string,
 ) {
   const name = `morph-run-${randomUUID()}`;
 
   try {
-    await docker(containerArgs(name, image, volume, network, env, mounts, command));
+    await docker(containerArgs(name, image, volume, network, env, mounts, command, seed));
 
     return await docker(["start", "--attach", name], timeoutMs, 96 * 1024 * 1024);
   } finally {
     // Cleanup failure is fatal; never proceed to publication with a live runner.
     await docker(["rm", "--force", name]);
+  }
+}
+
+// Every phase after the install only needs the installed workspace, and that is a pure function of the trusted
+// shell input (committed files plus the runtime manifest) and the runner image. So the networked install runs once
+// per distinct input into a seed volume; each run then gets its own fresh work volume by copying the seed offline.
+// The seed is only ever written by the install container, and runs see it read-only, so untrusted code cannot
+// poison it. The manifest check in the export phase still reads the copied node_modules.
+export async function hashTree(root: string): Promise<string> {
+  const hash = createHash("sha256");
+
+  async function visit(path: string) {
+    const entries = (await readdir(join(root, path), { withFileTypes: true })).sort((a, b) =>
+      a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
+    );
+
+    for (const entry of entries) {
+      const relative = join(path, entry.name);
+      const stat = await lstat(join(root, relative));
+      assert(stat.isDirectory() || stat.isFile(), "unsupported_seed_input");
+      hash.update(`${stat.isDirectory() ? "d" : "f"}\0${relative}\0`);
+
+      if (stat.isDirectory()) {
+        await visit(relative);
+      } else {
+        hash.update(`${stat.mode & 0o111 ? "x" : "-"}\0`);
+        hash.update(await readFile(join(root, relative)));
+        hash.update("\0");
+      }
+    }
+  }
+
+  await visit("");
+
+  return hash.digest("hex");
+}
+
+const seedInstalls = new Map<string, Promise<void>>();
+const SEEDS_KEPT = 3;
+
+async function pruneSeeds(keep: string) {
+  try {
+    const names = (await docker(["volume", "ls", "--quiet", "--filter", "name=morph-seed-"]))
+      .split("\n")
+      .filter((name) => /^morph-seed-[a-f0-9]{32}$/.test(name) && name !== keep);
+
+    const dated: { name: string; created: string }[] = [];
+
+    for (const name of names) {
+      const [info] = JSON.parse(await docker(["volume", "inspect", name]));
+      dated.push({ name, created: String(info?.CreatedAt ?? "") });
+    }
+
+    dated.sort((a, b) => (a.created < b.created ? 1 : -1));
+
+    for (const { name } of dated.slice(SEEDS_KEPT - 1)) {
+      // A volume still mounted by a running container refuses removal; that is fine.
+      await docker(["volume", "rm", name]).catch(() => undefined);
+    }
+  } catch {
+    // Pruning is best effort and never fails a build.
+  }
+}
+
+async function ensureSeed(
+  image: string,
+  name: string,
+  input: string,
+  platform: string,
+): Promise<"hit" | "miss"> {
+  const existing = await docker(["volume", "inspect", name]).then(
+    () => true,
+    () => false,
+  );
+
+  if (existing) {
+    return "hit";
+  }
+
+  let pending = seedInstalls.get(name);
+  const first = !pending;
+
+  if (!pending) {
+    pending = (async () => {
+      try {
+        await docker(["volume", "create", name]);
+
+        await runContainer(
+          image,
+          name,
+          "bridge",
+          {},
+          [{ source: input, target: "/input" }],
+          ["/runner/execute.mjs", "install", platform],
+        );
+      } catch (error) {
+        // Never leave a half-installed seed behind for the next run to trust.
+        await docker(["volume", "rm", "--force", name]).catch(() => undefined);
+        throw error;
+      } finally {
+        seedInstalls.delete(name);
+      }
+    })();
+
+    seedInstalls.set(name, pending);
+  }
+
+  await pending;
+
+  if (first) {
+    await pruneSeeds(name);
+  }
+
+  return "miss";
+}
+
+// The seed is named after the image id and the input, so a changed runner image or shell never reuses it.
+async function seedName(image: string, input: string) {
+  const key = createHash("sha256")
+    .update(image)
+    .update("\0")
+    .update(await hashTree(input))
+    .digest("hex")
+    .slice(0, 32);
+
+  return `morph-seed-${key}`;
+}
+
+/** Installs the seed for `input` ahead of any request, so the first build already finds it. */
+export async function warmSeed(image: string, input: string, platform: string) {
+  return ensureSeed(image, await seedName(image, input), input, platform);
+}
+
+/**
+ * Fills `volume` (a fresh work volume) with the installed workspace for `input`, installing it only if no seed for
+ * this exact input and image exists yet. Replaces the per-run networked install.
+ */
+export async function installWorkspace(
+  image: string,
+  volume: string,
+  input: string,
+  platform: string,
+): Promise<"hit" | "miss"> {
+  const name = await seedName(image, input);
+
+  // A seed from a crashed install lacks the completion marker; the copy then fails and the seed is rebuilt once.
+  for (let attempt = 0; ; attempt++) {
+    const outcome = await ensureSeed(image, name, input, platform);
+
+    try {
+      await runContainer(
+        image,
+        volume,
+        "none",
+        {},
+        [],
+        ["/runner/execute.mjs", "clone", platform],
+        5 * 60_000,
+        name,
+      );
+
+      return attempt === 0 ? outcome : "miss";
+    } catch (error) {
+      await docker(["volume", "rm", "--force", name]).catch(() => undefined);
+
+      if (attempt > 0) {
+        throw error;
+      }
+    }
   }
 }
 

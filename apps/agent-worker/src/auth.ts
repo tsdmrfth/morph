@@ -27,6 +27,8 @@ export function agentEnv(auth: AgentAuth, env: NodeJS.ProcessEnv = process.env):
     LANG: "en_US.UTF-8",
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
     ENABLE_TOOL_SEARCH: "false",
+    // A subscription login would otherwise load the account's claude.ai connectors into the session.
+    ENABLE_CLAUDEAI_MCP_SERVERS: "false",
   };
 
   if (auth.mode === "api_key") {

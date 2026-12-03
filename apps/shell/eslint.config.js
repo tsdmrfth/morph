@@ -12,6 +12,10 @@ export default [
     },
   },
   {
+    files: ["jest.setup.js"],
+    languageOptions: { globals: { jest: "readonly" } },
+  },
+  {
     files: ["__tests__/**"],
     languageOptions: {
       globals: {

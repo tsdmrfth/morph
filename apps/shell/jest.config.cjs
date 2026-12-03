@@ -1,7 +1,8 @@
 module.exports = {
   watchman: false,
   preset: "jest-expo",
-  testMatch: ["<rootDir>/__tests__/**/*.test.tsx"],
+  setupFiles: ["<rootDir>/jest.setup.js"],
+  testMatch: ["<rootDir>/__tests__/**/*.test.tsx", "<rootDir>/regression/**/*.test.{ts,tsx}"],
   moduleNameMapper: {
     "^@react-native-async-storage/async-storage$":
       "<rootDir>/node_modules/@react-native-async-storage/async-storage",

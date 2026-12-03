@@ -1,14 +1,21 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chmod, lstat, mkdtemp, readdir, rm } from "node:fs/promises";
+import { chmod, lstat, mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Budget, MIN_SESSION_MS, TRANSIENT_WAITS_MS } from "../src/budget.ts";
+import { Budget, MIN_SESSION_MS, TOTAL_BUDGET_MS, TRANSIENT_WAITS_MS } from "../src/budget.ts";
 import { AgentEditError } from "../src/failures.ts";
 import { FEEDBACK_LIMIT, FeedbackLog } from "../src/feedback.ts";
 import { compileSignature, escalate } from "../src/routing.ts";
-import { generateSnapshot, RepairableValidationError, type Attempt } from "../src/workflow.ts";
+import {
+  generateSnapshot,
+  recordedValidation,
+  RepairableValidationError,
+  type Attempt,
+} from "../src/workflow.ts";
 import { hash, inventory } from "../src/snapshot.ts";
+import { CODE_PROFILE } from "../src/profiles.ts";
+import { createRunConfig } from "../src/runconfig.ts";
 import { withTrace } from "../../build-worker/src/trace.ts";
 
 const files = [
@@ -53,6 +60,7 @@ async function run(
   const models: string[] = [];
   const sleeps: number[] = [];
   const timeouts: number[] = [];
+  const profiles: string[] = [];
   const prompts: string[] = [];
   const records: Record<string, unknown>[] = [];
   let calls = 0;
@@ -72,6 +80,7 @@ async function run(
           models.push(model);
           prompts.push(prompt);
           timeouts.push(runOptions!.timeoutMs);
+          profiles.push(runOptions!.profile.name);
           const content = await edit(model, ++calls);
 
           if (content) {
@@ -87,6 +96,7 @@ async function run(
     models,
     sleeps,
     timeouts,
+    profiles,
     prompts,
     records,
     cleanup: async () => {
@@ -240,6 +250,7 @@ test("each session gets min(180 s, remaining budget) as its timeout", async () =
   try {
     await r.promise;
     assert.deepEqual(r.timeouts, [180_000, 150_000]);
+    assert.deepEqual(r.profiles, ["code", "code"]);
   } finally {
     await r.cleanup();
   }
@@ -398,4 +409,88 @@ test("timeouts are transient: retried on the same attempt and model", async () =
   } finally {
     await r.cleanup();
   }
+});
+
+test("the run config is sealed with the snapshot and stays the same across repair attempts", async () => {
+  const r = await run(async (_m, call) => (call === 1 ? BAD : GOOD));
+
+  try {
+    const child = await r.promise;
+    assert.equal(child.attempts.length, 2);
+
+    const sealed = JSON.parse(await readFile(join(child.root, "validation.json"), "utf8"));
+    assert.deepEqual(sealed.validation.runConfig, child.runConfig);
+    assert.deepEqual(sealed.validation.attempts, child.attempts);
+    assert.equal(child.runConfig.profile, "code");
+    assert.equal(child.runConfig.promptHash, hash(CODE_PROFILE.systemPrompt));
+    assert.equal(child.runConfig.budget.totalMs, TOTAL_BUDGET_MS);
+
+    const configs = r.records.filter((x) => x.event === "agent_run_config");
+    assert.equal(configs.length, 1);
+    assert.equal(configs[0]!.configHash, child.runConfig.configHash);
+
+    const hashes = r.records
+      .filter((x) => x.event === "agent_attempt_started" || x.event === "agent_attempt_completed")
+      .map((x) => x.configHash);
+
+    assert.equal(hashes.length, 3);
+    assert.deepEqual(new Set(hashes), new Set([child.runConfig.configHash]));
+  } finally {
+    await r.cleanup();
+  }
+});
+
+test("run config trace carries only hashes, names and numbers", async () => {
+  const r = await run(async () => GOOD);
+
+  try {
+    const child = await r.promise;
+    const record = r.records.find((x) => x.event === "agent_run_config")!;
+
+    assert.deepEqual(
+      Object.keys(record)
+        .filter((key) => !["time", "runId", "pid", "sequence", "event"].includes(key))
+        .sort(),
+      ["configHash", "profile", "promptHash", "promptVersion", "totalMs"],
+    );
+
+    assert.equal(record.promptVersion, child.runConfig.promptVersion);
+    assert.equal(record.totalMs, TOTAL_BUDGET_MS);
+  } finally {
+    await r.cleanup();
+  }
+});
+
+test("the recorded validation carries attempts and run config, and the validator cannot override them", async () => {
+  const r = await run(async () => GOOD, {
+    validate: async () => ({ passed: true, runConfig: "forged", attempts: [] }),
+  });
+
+  try {
+    const child = await r.promise;
+
+    const recorded = recordedValidation(child.validation, child.attempts, child.runConfig, {
+      run: child.run,
+    });
+
+    assert.equal(recorded.passed, true);
+    assert.deepEqual(recorded.runConfig, child.runConfig);
+    assert.deepEqual(recorded.attempts, child.attempts);
+
+    const sealed = JSON.parse(await readFile(join(child.root, "validation.json"), "utf8"));
+    assert.deepEqual(sealed.validation, JSON.parse(JSON.stringify(recorded)));
+  } finally {
+    await r.cleanup();
+  }
+});
+
+test("with no plan stage the recorded validation has exactly the pre-plan shape", () => {
+  const runConfig = createRunConfig({ profile: CODE_PROFILE, totalMs: 1, maxRepairAttempts: 3 });
+  const recorded = recordedValidation({ passed: true }, [], runConfig);
+  assert.deepEqual(Object.keys(recorded), ["passed", "attempts", "runConfig"]);
+});
+
+test("a validator cannot claim a plan ran", () => {
+  const runConfig = createRunConfig({ profile: CODE_PROFILE, totalMs: 1, maxRepairAttempts: 3 });
+  assert.equal("plan" in recordedValidation({ plan: "forged" }, [], runConfig), false);
 });

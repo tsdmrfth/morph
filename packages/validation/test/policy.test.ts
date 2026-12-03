@@ -111,3 +111,48 @@ test("size limits, duplicates and invalid JSON fail", () => {
 
   assert.ok(validateSources([source(" ".repeat(512 * 1024 + 1)), baseline[1]!], baseline).length);
 });
+
+test("compiler and lint suppression, and inline lint configuration, are rejected", () => {
+  const baseline = [
+    { path: "src/App.tsx", bytes: Buffer.from("export default function App() { return null; }") },
+  ];
+
+  for (const comment of [
+    "// @ts-ignore",
+    "// @ts-expect-error",
+    "// @ts-nocheck",
+    "// eslint-disable-next-line",
+    "/* eslint-disable */",
+    "/* eslint no-undef: 0 */",
+    "/* global window */",
+  ]) {
+    const files = [
+      {
+        path: "src/App.tsx",
+        bytes: Buffer.from(`${comment}\nexport default function App() { return null; }`),
+      },
+    ];
+
+    assert.deepEqual(
+      validateSources(files, baseline).map((issue) => issue.code),
+      ["compiler_escape"],
+      comment,
+    );
+  }
+});
+
+test("the files that define the checks are not editable by the agent", () => {
+  for (const path of [
+    "eslint.config.js",
+    "tsconfig.json",
+    "package.json",
+    "src/types.d.ts",
+    "jest.config.cjs",
+    "regression/smoke.test.tsx",
+    "../packages/config-eslint/user-app-checks.js",
+  ]) {
+    assert.equal(editablePath(path), false, path);
+  }
+
+  assert.equal(editablePath("src/App.tsx"), true);
+});

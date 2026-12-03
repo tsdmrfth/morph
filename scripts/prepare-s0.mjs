@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { deriveManifest } from "../packages/validation/src/derive.ts";
+import { manifestHash } from "../packages/validation/src/manifest.ts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
@@ -73,12 +75,24 @@ export function prepareS0(ref, cwd = root) {
 
   const dependencyLockHash = sha256(blob("pnpm-lock.yaml"));
 
+  // Derived from the same committed blobs; the store step derives it again and refuses a different hash.
+  const runtimeManifest = deriveManifest(shellCommit, blob);
+
+  if (
+    runtimeManifest.runtimeVersion !== runtimeVersion ||
+    runtimeManifest.dependencyLockHash !== dependencyLockHash
+  ) {
+    throw new Error("Runtime manifest disagrees with the inventory");
+  }
+
   return {
     schemaVersion: 1,
     kind: "morph-s0-source-inventory",
     shellCommit,
     runtimeVersion,
     dependencyLockHash,
+    runtimeManifest,
+    runtimeManifestHash: manifestHash(runtimeManifest),
     // Canonical UTF-8 JSON, sorted paths, no whitespace or trailing newline.
     sourceManifestHash: sha256(JSON.stringify(sourceFiles)),
     sourceFiles,

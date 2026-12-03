@@ -118,3 +118,169 @@ test("unsafe log targets fail closed; error cause cycles are bounded", async () 
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test("run config fields keep only hashes, plain names and numbers", () => {
+  const records: Record<string, unknown>[] = [];
+  const good = "a".repeat(64);
+
+  withTrace(
+    {},
+    () => {
+      trace("agent_run_config", {
+        configHash: good,
+        promptHash: good,
+        promptVersion: "code-abcdef123456",
+        profile: "code",
+        totalMs: 900000,
+      });
+
+      trace("agent_run_config", {
+        configHash: "a".repeat(63),
+        promptHash: "G".repeat(64),
+        promptVersion: "sk-secret",
+        profile: "has space",
+        totalMs: "900000",
+      });
+    },
+    (record) => records.push(record),
+  );
+
+  assert.equal(records[0]!.configHash, good);
+  assert.equal(records[0]!.promptVersion, "code-abcdef123456");
+  assert.equal(records[0]!.totalMs, 900000);
+
+  for (const key of ["configHash", "promptHash", "promptVersion", "profile", "totalMs"]) {
+    assert.equal(key in records[1]!, false, key);
+  }
+});
+
+test("test and criteria events keep only counts, hashes and fixed words, never test text", () => {
+  const records: Record<string, unknown>[] = [];
+  const hash = "a".repeat(64);
+
+  withTrace(
+    {},
+    () => {
+      trace("agent_tests_completed", {
+        outcome: "valid",
+        files: 2,
+        tests: 3,
+        sha256: hash,
+        failure: "tests",
+        reason: "coverage",
+      });
+
+      trace("agent_criteria_result", { passed: 1, failed: 1, notRun: 2, criteria: 4 });
+
+      trace("agent_tests_invalid", {
+        tests: "three",
+        sha256: "not a hash",
+        testContent: "it('secret test body', () => {})",
+        testIds: ["secret-id"],
+        message: "expected 'secret request detail' to be shown",
+        criteriaReport: { AC1: "passed" },
+      });
+    },
+    (record) => records.push(record),
+  );
+
+  assert.equal(records[0]!.tests, 3);
+  assert.equal(records[0]!.sha256, hash);
+  assert.equal(records[0]!.reason, "coverage");
+  assert.deepEqual([records[1]!.passed, records[1]!.failed, records[1]!.notRun], [1, 1, 2]);
+
+  for (const key of ["tests", "sha256", "testContent", "testIds", "message", "criteriaReport"]) {
+    assert.equal(key in records[2]!, false, key);
+  }
+});
+
+test("plan events keep only counts and fixed words, never plan text or paths", () => {
+  const records: Record<string, unknown>[] = [];
+
+  withTrace(
+    {},
+    () => {
+      trace("agent_plan_invalid", {
+        outcome: "invalid",
+        reason: "schema",
+        failure: "plan",
+        criteria: 3,
+        files: 2,
+      });
+
+      trace("agent_plan_completed", {
+        reason: "Add a login button to the settings screen",
+        criteria: "three",
+        planText: "AC1 add a button",
+        criteriaText: [{ id: "AC1", text: "secret request detail" }],
+        packages: ["left-pad"],
+        paths: ["user-app/src/Secret.tsx"],
+        uncertainReasons: ["the request is unclear"],
+      });
+    },
+    (record) => records.push(record),
+  );
+
+  assert.equal(records[0]!.reason, "schema");
+  assert.equal(records[0]!.criteria, 3);
+  assert.equal(records[0]!.files, 2);
+  assert.equal(records[0]!.failure, "plan");
+
+  for (const key of [
+    "reason",
+    "criteria",
+    "planText",
+    "criteriaText",
+    "packages",
+    "paths",
+    "uncertainReasons",
+  ]) {
+    assert.equal(key in records[1]!, false, key);
+  }
+
+  assert.deepEqual(safeErrorChain(new Error("agent_plan_invalid")), ["agent_plan_invalid"]);
+  assert.deepEqual(safeErrorChain(new Error("agent_plan_uncertain")), ["agent_plan_uncertain"]);
+  assert.deepEqual(safeErrorChain(new Error("Add a login button")), ["unclassified_error"]);
+});
+
+test("the run summary keeps cost, time and versions, and drops request text and keys", () => {
+  const records: Record<string, unknown>[] = [];
+
+  withTrace(
+    {},
+    () => {
+      trace("agent_run_summary", {
+        configHash: "b".repeat(64),
+        promptVersion: "code-4be0ae8af329",
+        attempt: 2,
+        sessions: 2,
+        costUsd: 0.2,
+        inputTokens: 200,
+        outputTokens: 40,
+        sessionMs: 1000,
+        durationMs: 3000,
+        request: "make my bank app",
+        apiKey: "sk-ant-secret",
+      });
+
+      trace("compiler_diagnostics", {
+        stage: "lint_failed",
+        diagnostics: ["@typescript-eslint/no-deprecated", "TS2322", "src/App.tsx:1:1 secret text"],
+        outcome: "failed",
+      });
+    },
+    (record) => records.push(record),
+  );
+
+  assert.equal(records[0]!.configHash, "b".repeat(64));
+  assert.equal(records[0]!.promptVersion, "code-4be0ae8af329");
+
+  assert.deepEqual(
+    [records[0]!.sessions, records[0]!.costUsd, records[0]!.sessionMs],
+    [2, 0.2, 1000],
+  );
+
+  assert.equal("request" in records[0]!, false);
+  assert.equal("apiKey" in records[0]!, false);
+  assert.deepEqual(records[1]!.diagnostics, ["@typescript-eslint/no-deprecated", "TS2322"]);
+});

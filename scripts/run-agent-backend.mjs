@@ -5,8 +5,12 @@ import { join } from "node:path";
 import { createRequire } from "node:module";
 import { setTimeout } from "node:timers/promises";
 import { localServerEnv, root } from "./run-build-worker.mjs";
-import { materializeShell, preparePublisher } from "../apps/build-worker/src/materialize.ts";
-import { eas, selectChannel } from "../apps/build-worker/src/eas.ts";
+import {
+  materializeShell,
+  preparePublisher,
+  warmRunnerSeed,
+} from "../apps/build-worker/src/materialize.ts";
+import { BOOTSTRAP_GROUP, eas, selectChannel } from "../apps/build-worker/src/eas.ts";
 import { backendServer } from "../apps/backend-api/src/index.ts";
 import { consumeAgentJob } from "../apps/agent-worker/src/consumer.ts";
 import { processBuild } from "../apps/build-worker/src/worker.ts";
@@ -21,6 +25,16 @@ import {
 } from "../apps/build-worker/src/trace.ts";
 
 const [command, flag] = process.argv.slice(2);
+
+function clarifyTtl(value) {
+  const seconds = Number(value);
+
+  if (!Number.isInteger(seconds) || seconds < 60 || seconds > 7200) {
+    throw new Error("MORPH_CLARIFY_TTL_SECONDS_invalid");
+  }
+
+  return seconds;
+}
 
 if (!["serve", "once", "poll"].includes(command) || (flag && flag !== "--local-subscription")) {
   throw new Error("usage:serve|once|poll [--local-subscription]");
@@ -54,14 +68,21 @@ if (!/^[a-f0-9]{40}$/.test(commit ?? "")) {
   throw new Error("MORPH_HEAD_SHELL_COMMIT_required");
 }
 
+// Not awaited: dependencies for the pinned shell are installed in the background so the first request finds them.
+if (command !== "serve") {
+  warmRunnerSeed(root, commit).catch((error) =>
+    trace("runner_seed_warm_failed", { errors: safeErrorChain(error) }),
+  );
+}
+
 const publisher = await materializeShell(root, commit);
 
 try {
   await traceSpan("publisher_install", {}, () => preparePublisher(publisher));
 
   const head = async (platform, runtime) =>
-    traceSpan("eas_head", {}, async () =>
-      selectChannel(
+    traceSpan("eas_head", {}, async () => {
+      const current = selectChannel(
         JSON.parse(
           await eas(join(publisher, "apps/shell"), [
             "channel:view",
@@ -72,11 +93,24 @@ try {
         ),
         platform,
         runtime,
-      ),
-    );
+      );
+
+      // Bootstrap is an operator-only publish path; requests need a real head.
+      if (current.group === BOOTSTRAP_GROUP) {
+        throw new Error("compatible_group_missing");
+      }
+
+      return current;
+    });
 
   if (command === "serve") {
-    const server = backendServer({ client, head, allowPublish: env.MORPH_ALLOW_PUBLISH === "1" });
+    const server = backendServer({
+      client,
+      head,
+      allowPublish: env.MORPH_ALLOW_PUBLISH === "1",
+      allowClarify: env.MORPH_ALLOW_CLARIFY === "1",
+    });
+
     // Must outlast the EAS channel:view call made while handling /requests.
     server.requestTimeout = 90000;
     server.headersTimeout = 10000;
@@ -109,6 +143,26 @@ try {
       },
       edit: (workspace, model, prompt, report, run) =>
         runClaude(workspace, auth, model, prompt, report, run),
+      // Plan stage ships dark: MORPH_AGENT_PLAN_STAGE=1 turns it on; each job pins it in its run config.
+      plan: (workspace, model, prompt, run, report) =>
+        runClaude(workspace, auth, model, prompt, report, run),
+      // Test writer ships dark too. It needs the plan stage (the job fails closed without it).
+      testWriter: (workspace, model, prompt, run) =>
+        runClaude(workspace, auth, model, prompt, undefined, run),
+      // Frozen tests run in the isolated runner. The runner image must be rebuilt to include the test phase.
+      runnerTests: true,
+      // A paused request blocks the single pipeline channel; MORPH_CLARIFY_TTL_SECONDS shortens the wait (60 to 7200).
+      ...(env.MORPH_CLARIFY_TTL_SECONDS
+        ? { clarificationTtlSeconds: clarifyTtl(env.MORPH_CLARIFY_TTL_SECONDS) }
+        : {}),
+      stages: {
+        plan: env.MORPH_AGENT_PLAN_STAGE === "1",
+        testWriter: env.MORPH_AGENT_TEST_WRITER === "1",
+        // Shows the agent the read-only capability pack. Import and native policy is enforced either way.
+        capabilityPack: env.MORPH_AGENT_CAPABILITY_PACK === "1",
+        // Adds the pinned Ponytail skill (apps/agent-worker/vendor/ponytail) to the coding prompt.
+        ponytail: env.MORPH_AGENT_PONYTAIL === "1",
+      },
     };
 
     const workerId = `agent-${randomUUID()}`;
@@ -125,12 +179,18 @@ try {
           console.log(
             JSON.stringify(
               output
-                ? {
-                    event: "agent_completed",
-                    jobId: output.jobId,
-                    requestId: output.requestId,
-                    snapshotId: output.snapshotId,
-                  }
+                ? output.awaitingUser
+                  ? {
+                      event: "agent_awaiting_user",
+                      jobId: output.jobId,
+                      requestId: output.requestId,
+                    }
+                  : {
+                      event: "agent_completed",
+                      jobId: output.jobId,
+                      requestId: output.requestId,
+                      snapshotId: output.snapshotId,
+                    }
                 : { event: "agent_idle" },
             ),
           );
