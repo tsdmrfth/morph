@@ -28,7 +28,7 @@
     "turbo": "^2.3.0",
     "typescript": "^5.7.0"
   },
-  "description": "Build and evolve mobile apps through natural language, with an Expo shell, scoped AI agents, immutable snapshots, and OTA updates.",
+  "description": "A mobile app that rewrites itself from a prompt: describe a change inside the app, an AI agent edits its source, and the update arrives over the air.",
   "license": "MIT",
   "repository": {
     "type": "git",

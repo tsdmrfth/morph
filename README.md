@@ -6,11 +6,11 @@
 ![Expo SDK](https://img.shields.io/badge/Expo%20SDK-58-000020?logo=expo)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)
 
-Build and evolve mobile apps through natural language.
+A mobile app that changes itself from a prompt.
 
-Morph is an experimental mobile app builder. Describe a change inside the app, follow an AI agent as it edits the app source, and receive the result through an Expo over-the-air update.
+Morph is an experimental self-modifying mobile app. Type what you want changed inside the running app, follow an AI agent as it edits the app's own source, and receive the new version on the same device through an Expo over-the-air update.
 
-The React Native shell provides authentication, a request composer, live progress, version history, and update controls. Agents work on a separate user-app snapshot; the build pipeline validates that snapshot before publishing it with EAS.
+The React Native shell provides authentication, a request composer, live progress, version history, and update controls. It stays fixed and trusted; the agent only edits a separate user-app snapshot, and the build pipeline validates that snapshot before publishing it with EAS.
 
 ## How it works
 
